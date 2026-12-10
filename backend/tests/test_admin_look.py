@@ -9,11 +9,12 @@ pytestmark = pytest.mark.asyncio
 # Exactly these directives: Firebase (SRI-pinned), the Google Maps JavaScript API and its tiles, fonts and workers.
 EXPECTED_CSP = {
     "default-src": "'none'",
-    "script-src": "'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://maps.googleapis.com",
+    "script-src": "'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.gstatic.com https://apis.google.com "
+                  "https://maps.googleapis.com",
     "style-src": "'unsafe-inline' https://fonts.googleapis.com",
     "img-src": "data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com",
     "font-src": "'self' https://fonts.gstatic.com",
-    "connect-src": "'self' https://*.googleapis.com https://*.google.com",
+    "connect-src": "'self' https://*.googleapis.com https://*.google.com https://www.gstatic.com",
     "worker-src": "blob:",
     "base-uri": "'none'",
     "form-action": "'none'",

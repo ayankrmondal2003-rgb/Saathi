@@ -620,7 +620,8 @@ Screen numbers 01–14 are the design boards in `design-reference/` (`maitri · 
   **Live incidents** only for `ops` (both, with a switch, for an account that has both). The server checks the claim
   again on every call. The page's CSP allows only Firebase (SRI-pinned), the Google Maps JavaScript API
   (`maps.googleapis.com` script; `*.googleapis.com`, `*.gstatic.com`, `*.google.com`, `*.ggpht.com` images;
-  `fonts.googleapis.com` / `fonts.gstatic.com`; `worker-src blob:`) and fonts from the API itself; `X-Frame-Options:
+  `fonts.googleapis.com` / `fonts.gstatic.com`; `worker-src blob:`; `'wasm-unsafe-eval'` and `connect-src
+  https://www.gstatic.com` for the vector map's WebAssembly and map styles) and fonts from the API itself; `X-Frame-Options:
   DENY`, `noindex`, `no-store`, `Referrer-Policy: strict-origin` (Maps browser keys are checked against the origin).
 - **Look.** Styled like the app (`backend/app/admin_page.py`): the app's colours from `ui/theme/Theme.kt` /
   `MaitriPalette`, its Inter font (`GET /admin/assets/inter.ttf`, a copy of `app/src/main/res/font/inter.ttf` in

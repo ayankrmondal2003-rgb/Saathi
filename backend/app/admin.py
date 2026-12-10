@@ -179,10 +179,13 @@ async def admin_page(request: Request):
               "projectId": settings.firebase_project_id}
     # Google Maps JavaScript API (loaded by the page on first use; Google's loader can't carry SRI), its tiles, fonts
     # and vector-map workers. The app's Inter font comes from this server. Firebase keeps its SRI-pinned scripts.
-    csp = ("default-src 'none'; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com "
-           "https://maps.googleapis.com; style-src 'unsafe-inline' https://fonts.googleapis.com; "
+    # The vector map (Map ID) compiles WebAssembly ('wasm-unsafe-eval' allows only that, never JS eval) and fetches its
+    # map styles from www.gstatic.com; without both the map draws no roads (checked with a real key).
+    csp = ("default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.gstatic.com "
+           "https://apis.google.com https://maps.googleapis.com; style-src 'unsafe-inline' https://fonts.googleapis.com; "
            "img-src data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com; "
-           "font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://*.googleapis.com https://*.google.com; "
+           "font-src 'self' https://fonts.gstatic.com; "
+           "connect-src 'self' https://*.googleapis.com https://*.google.com https://www.gstatic.com; "
            "worker-src blob:; "
            f"frame-src https://{html.escape(config['authDomain'])} https://accounts.google.com; base-uri 'none'; form-action 'none'")
     # The browser key is public by design (restricted to this site in Google Cloud); never the Android key.

@@ -237,7 +237,7 @@ textarea:focus{border-color:var(--accent);outline:none}
 .gm-police{display:flex;align-items:center;gap:4px;transform:translate(calc(50% - 11px),50%)}
 .gm-police span{background:#fff;color:#1A57B5;font:600 11px Inter,system-ui,sans-serif;padding:2px 7px;border-radius:8px;
  box-shadow:0 1px 3px rgba(0,0,0,.25);white-space:nowrap;line-height:1.4}
-.gm-info{display:flex;flex-direction:column;gap:2px;font:13px Inter,system-ui,sans-serif;color:#40303A;max-width:240px}
+.gm-info{display:flex;flex-direction:column;gap:2px;font:13px Inter,system-ui,sans-serif;color:#40303A;max-width:240px;padding:0 10px 4px 0}
 .gm-info a{color:#B82055;font-weight:600;margin-top:4px}
 #mapNote,#stMapNote{margin:14px 0}
 /* SOS list and detail: two panes that each scroll, under a fixed header */
@@ -546,7 +546,8 @@ else {
       if (MAPS.mapId) options.mapId = MAPS.mapId;
       this.items = []; this.box.replaceChildren();
       this.map = new google.maps.Map(this.box, options);
-      this.info = new google.maps.InfoWindow();
+      this.info = new google.maps.InfoWindow(); this.openKey = null;
+      this.info.addListener("closeclick", () => { this.openKey = null; });
       if (this.onBuild) this.onBuild(this.map);
     }
     // The colour scheme can only be set when a map is created: a theme change rebuilds it where it was.
@@ -555,7 +556,11 @@ else {
       const center = this.map.getCenter(), zoom = this.map.getZoom();
       this.build(center, zoom); return true;
     }
-    clear(closeInfo) { this.items.forEach(remove => remove()); this.items = []; if (closeInfo && this.info) this.info.close(); }
+    // A refresh (closeInfo false) redraws the pins; the open info window is reopened on the redrawn pin (marker()).
+    clear(closeInfo) {
+      this.items.forEach(remove => remove()); this.items = [];
+      if (closeInfo && this.info) { this.info.close(); this.openKey = null; }
+    }
     add(o) { this.items.push(o.setMap ? () => o.setMap(null) : () => { o.map = null; }); return o; }
     circle(center, radius, color, fill, stroke, weight) {
       return this.add(new google.maps.Circle({map: this.map, center, radius, strokeColor: color, strokeOpacity: stroke,
@@ -578,7 +583,12 @@ else {
           icon: {url: "data:image/svg+xml;charset=UTF-8," + encodeURIComponent(pin.svg),
                  scaledSize: new google.maps.Size(pin.size, pin.size), anchor: new google.maps.Point(pin.size / 2, pin.size / 2)}});
       }
-      if (info) m.addListener("click", () => { this.info.setContent(info); this.info.open({map: this.map, anchor: m}); });
+      if (info) {
+        const key = title + "|" + (z || 1);
+        const open = () => { this.openKey = key; this.info.setContent(info); this.info.open({map: this.map, anchor: m, shouldFocus: false}); };
+        if (advanced()) m.addEventListener("gmp-click", open); else m.addListener("click", open);
+        if (this.openKey === key) open();
+      }
       return this.add(m);
     }
     fitOnce(points, ring) {
