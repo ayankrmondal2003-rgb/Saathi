@@ -544,7 +544,10 @@ internal fun MaitriLoginContent(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(10.dp))
+            if (!isDemoMode) AdminPortalLoginLink(p)
+
+            Spacer(Modifier.height(14.dp))
 
             // The SVG frame's home indicator belongs to the device chrome, not the app.
             Spacer(Modifier.height(12.dp))
