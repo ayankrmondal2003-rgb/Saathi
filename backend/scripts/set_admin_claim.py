@@ -12,8 +12,10 @@ An account can hold both. Run on your own computer with the Firebase service-acc
     .venv\\Scripts\\python.exe scripts\\set_admin_claim.py --key ... --uid YOUR_UID --role ops --remove
 
 --role defaults to admin, so the original commands keep working. Your UID is in Firebase console ->
-Authentication -> Users. After a change, sign out of /admin and in again (ID tokens carry claims from when they
-were issued; the script also revokes the account's refresh tokens to force that).
+Authentication -> Users. After granting, sign out of /admin and in again (ID tokens carry claims from when they
+were issued); the account's other sessions, such as the phone app, stay signed in. Removing a claim also revokes
+the account's refresh tokens, so the old claim stops working at once (the server checks revocation); that signs the
+account out everywhere, including the app.
 """
 import argparse
 
@@ -38,8 +40,9 @@ def main():
     else:
         claims[args.role] = True
     auth.set_custom_user_claims(args.uid, claims or None)
-    # Existing sessions keep their old claims until refreshed; revoking forces a fresh sign-in.
-    auth.revoke_refresh_tokens(args.uid)
+    if args.remove:
+        # Existing ID tokens keep the old claim until they expire; revoking makes the server refuse them now.
+        auth.revoke_refresh_tokens(args.uid)
     held = ", ".join(r for r in ROLES if claims.get(r) is True) or "none"
     print(f"{'Removed' if args.remove else 'Granted'} {args.role} for {user.email or args.uid} "
           f"(roles now: {held}). Sign in to /admin again.")
