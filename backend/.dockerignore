@@ -9,3 +9,4 @@
 !requirements.txt
 !render-migrate.sh
 !start-render.sh
+!app/static/inter.ttf
