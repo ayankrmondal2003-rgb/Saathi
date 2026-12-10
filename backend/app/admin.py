@@ -227,7 +227,8 @@ else {
     if (user) {
       $("out").onclick = () => auth.signOut();
       // The page only decides which tabs to show; every API call checks the claim again on the server.
-      const claims = (await user.getIdTokenResult()).claims || {};
+      // Force a fresh ID token so a claim granted since the last sign-in shows after a reload.
+      const claims = (await user.getIdTokenResult(true)).claims || {};
       const roles = {review: claims.admin === true, ops: claims.ops === true};
       document.querySelectorAll("#views button").forEach(b => b.hidden = !roles[b.dataset.v]);
       $("views").hidden = !(roles.review && roles.ops);
