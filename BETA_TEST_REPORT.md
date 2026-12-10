@@ -217,6 +217,33 @@ Hindi, 150% text, dark theme:
 | 8 | B's inbox shows "SOS ended"; media still viewable | ✅ | |
 | — | Hourly SOS limit message | ✅ | Hit at 3/hour; raised to 20 for testing |
 
+## Two-phone run, 2026-12-10: safety-ops Live incidents (PR #16)
+
+Server: Render `surakshanet-api.onrender.com` with PR #16 (migration 0020) deployed. A = Samsung SM-E625F (person in
+need), B = Xiaomi 22041216I (approved volunteer). Both ran a debug build pointing at the Render server whose only
+change was sending the SOS as a **practice** one (`is_test=true`); the switch was local and never committed, and the
+release build was put back afterwards. A's circle is empty, so no circle alerts went out. `/admin` was opened in a
+desktop browser with `ayankr.mondal056@gmail.com` (claims `admin` + `ops`).
+
+| # | Test | Result | Notes |
+|---|---|---|---|
+| 1 | Ops claim granted with `set_admin_claim.py --role ops`; `admin` kept | ✅ | Firebase shows `{admin: true, ops: true}` |
+| 2 | Volunteer review only, until signing in again | ✅ as designed | The browser kept its pre-grant ID token (no revocation on grant). After sign-out/in both tabs showed. See open item below |
+| 3 | `/admin` CSP and headers on Render | ✅ | `img-src data: https://tile.openstreetmap.org`, unpkg for script/style, `X-Frame-Options: DENY` |
+| 4 | Practice SOS from A (hold 3 s) | ✅ | "SOS is active", location ±17–20 m |
+| 5 | B gets "Practice SOS nearby · Under 500 m away" | ✅ | Only after Maitri was opened on B: installing the test build force-stops the app, and Android holds pushes for a force-stopped app |
+| 6 | Live incidents list shows the SOS (test toggle on) and the map shows the pink marker | ✅ | |
+| 7 | B accepts; teal marker and dashed line to A appear on `/admin` | ✅ | A shows "1 responder accepted · ≈ 10 m away"; B shows "On your way" |
+| 8 | A ends the SOS with the Safety PIN; `/admin` map clears with "This SOS has ended – location hidden" | ✅ | B goes back to its idle Responder screen |
+
+Screenshots (phones; the `/admin` page was checked on the desktop browser):
+
+![B: practice SOS alert](docs/beta-test/live-incidents-1-xiaomi-alert.png)
+![A: one responder accepted](docs/beta-test/live-incidents-2-samsung-accepted.png)
+![B: on your way](docs/beta-test/live-incidents-3-xiaomi-on-the-way.png)
+![A: Safety PIN to end the SOS](docs/beta-test/live-incidents-4-samsung-pin.png)
+![B: after the SOS ended](docs/beta-test/live-incidents-5-xiaomi-after-end.png)
+
 ## Bugs found and fixed
 
 1. **Startup crash in the first release build.** R8 removed WorkManager's Room database constructor.
@@ -243,3 +270,7 @@ Hindi, 150% text, dark theme:
   volunteer responder flow (needs an approved volunteer account near a test SOS). Both are covered by backend tests.
 - **Phone B** was disconnected for the evening run; its 150% text fixes were confirmed on Home earlier.
 - **Translations** are machine-drafted and marked for review by native speakers.
+- **`/admin` tabs after a claim change** come from the browser's cached ID token, so a new ops person must sign out
+  and in again. A one-line fix (`getIdTokenResult(true)` at sign-in) needs a deploy; not made yet.
+- **Live incidents, not checked by eye on 2026-12-10:** that "location updated N s ago" keeps resetting every ~5 s
+  (page polling; no automated test), and the Escalate button (backend tests only).
