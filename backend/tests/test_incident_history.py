@@ -1,5 +1,5 @@
 """Ended-SOS details for the safety team: location snapshots (accept, every 60 s capped, every close path), retention
-(deleted after INCIDENT_RETENTION_DAYS, never earlier), the ops detail view, responders' documents and audit."""
+(locations after INCIDENT_LOCATION_RETENTION_DAYS, the summary after INCIDENT_SUMMARY_RETENTION_DAYS, never earlier), the ops detail view, responders' documents and audit."""
 import os
 from dataclasses import replace
 from uuid import uuid4
@@ -105,34 +105,67 @@ async def test_auto_close_and_duress_also_snapshot(world):
     assert ("VICTIM", "owner", "CLOSE") in await snapshots(sessions, second)
 
 
-async def test_retention_keeps_30_days_then_deletes(world):
+async def test_retention_locations_30_days_summary_12_months(world):
     call, sessions, settings = world
     await pin(call)
     incident = await sos(call)
     assert (await call("owner", "POST", f"/incidents/{incident}/resolve", json={"pin": "839162"})).is_success
+    assert settings.incident_location_retention_days == 30 and settings.incident_summary_retention_days == 365
 
     async def counts():
         async with sessions.begin() as db:
-            return {t: await db.scalar(text(f"SELECT count(*) FROM {t} WHERE incident_id = :id"), {"id": incident})
-                    for t in ("incident_location_snapshots", "police_reports", "incident_events", "incident_invitations")}
+            found = {t: await db.scalar(text(f"SELECT count(*) FROM {t} WHERE incident_id = :id"), {"id": incident})
+                     for t in ("incident_location_snapshots", "police_reports", "incident_events", "incident_invitations")}
+            found["incidents"] = await db.scalar(text("SELECT count(*) FROM incidents WHERE id = :id"), {"id": incident})
+            return found
+
+    async def ended_ago(days):
+        async with sessions.begin() as db:
+            await db.execute(text("UPDATE incidents SET ended_at = now() - make_interval(days => :d) WHERE id = :id"),
+                             {"id": incident, "d": days})
+            await db.execute(text("UPDATE incident_events SET created_at = now() - make_interval(days => :d + 1) WHERE incident_id = :id"),
+                             {"id": incident, "d": days})
+            await db.execute(text("UPDATE incident_invitations SET invited_at = now() - make_interval(days => :d + 1) WHERE incident_id = :id"),
+                             {"id": incident, "d": days})
+            await db.execute(text("UPDATE police_reports SET message_preview = 'preview with a map link' WHERE incident_id = :id"), {"id": incident})
+            await cleanup(db, settings)
 
     before = await counts()
     assert all(before.values())
-    # 29 days after the end, with events and invitations already past their own 30-day windows: all kept.
-    async with sessions.begin() as db:
-        await db.execute(text("UPDATE incidents SET ended_at = now() - interval '29 days' WHERE id = :id"), {"id": incident})
-        await db.execute(text("UPDATE incident_events SET created_at = now() - interval '45 days' WHERE incident_id = :id"), {"id": incident})
-        await db.execute(text("UPDATE incident_invitations SET invited_at = now() - interval '45 days' WHERE incident_id = :id"), {"id": incident})
-        await cleanup(db, settings)
+    # 29 days: everything kept, locations included.
+    await ended_ago(29)
     assert await counts() == before
-    assert (await call("ops-1", "GET", f"/admin/incidents/{incident}/detail")).status_code == 200
-    # 31 days: gone, and the detail view says so.
+    assert (await call("ops-1", "GET", f"/admin/incidents/{incident}/detail")).json()["locations_deleted"] is False
+    # 31 days: locations gone (snapshots, the police message preview); the summary stays.
+    await ended_ago(31)
+    after = await counts()
+    assert after["incident_location_snapshots"] == 0
+    assert {k: v for k, v in after.items() if k != "incident_location_snapshots"} == {k: v for k, v in before.items() if k != "incident_location_snapshots"}
     async with sessions.begin() as db:
-        await db.execute(text("UPDATE incidents SET ended_at = now() - interval '31 days' WHERE id = :id"), {"id": incident})
-        await cleanup(db, settings)
+        assert await db.scalar(text("SELECT message_preview FROM police_reports WHERE incident_id = :id"), {"id": incident}) is None
+    detail = (await call("ops-1", "GET", f"/admin/incidents/{incident}/detail")).json()
+    assert detail["locations_deleted"] is True and detail["last_known"] == {"victim": None, "responders": []}
+    assert detail["trail"] == [] and len(detail["timeline"]) > 3 and detail["counts"]["accepted"] == 1
+    # 364 days: still there; 366 days: the whole SOS record is deleted.
+    await ended_ago(364)
+    assert (await counts())["incidents"] == 1
+    await ended_ago(366)
     assert await counts() == {k: 0 for k in before}
-    gone = await call("ops-1", "GET", f"/admin/incidents/{incident}/detail")
-    assert gone.status_code == 410 and gone.json()["detail"]["code"] == "INCIDENT_EXPIRED"
+    assert (await call("ops-1", "GET", f"/admin/incidents/{incident}/detail")).status_code == 404
+
+
+async def test_old_sos_with_media_left_waits_for_the_media_purge(world):
+    call, sessions, settings = world
+    await pin(call)
+    incident = await sos(call)
+    assert (await call("owner", "POST", f"/incidents/{incident}/resolve", json={"pin": "839162"})).is_success
+    async with sessions.begin() as db:
+        owner = await db.scalar(text("SELECT victim_user_id FROM incidents WHERE id = :id"), {"id": incident})
+        await db.execute(text("""INSERT INTO stored_files(owner_user_id, incident_id, kind, object_key, mime_type, size_bytes, status)
+            VALUES (:owner, :id, 'SOS_PHOTO', 'sos/x.jpg', 'image/jpeg', 10, 'UPLOADED')"""), {"owner": owner, "id": incident})
+        await db.execute(text("UPDATE incidents SET ended_at = now() - interval '400 days' WHERE id = :id"), {"id": incident})
+        await cleanup(db, settings)
+        assert await db.scalar(text("SELECT count(*) FROM incidents WHERE id = :id"), {"id": incident}) == 1
 
 
 async def test_ended_incident_detail_for_ops_only(world):

@@ -1,7 +1,6 @@
 """Live incidents for the safety-ops claim: access, privacy of coordinates, audit throttling, escalation, CSP,
 and migration 0020 up/down."""
 import os
-import re
 from dataclasses import replace
 from uuid import uuid4
 
@@ -184,19 +183,13 @@ async def test_escalate_is_recorded_without_changing_the_sos(world):
     assert note == "Called 112, ref 4521"
 
 
-async def test_admin_page_csp_allows_leaflet_and_osm_only(world):
+async def test_admin_page_uses_google_maps_not_leaflet(world):
     call, _, _ = world
     page = await call("anyone", "GET", "/../admin")
     csp = dict(part.strip().split(" ", 1) for part in page.headers["Content-Security-Policy"].split(";"))
-    assert csp["img-src"] == "data: https://tile.openstreetmap.org"
-    assert csp["script-src"] == "'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://unpkg.com"
-    assert csp["style-src"] == "'unsafe-inline' https://unpkg.com"
-    assert csp["connect-src"] == "'self' https://*.googleapis.com" and csp["default-src"] == "'none'"
-    assert csp["font-src"] == "'self'"
+    assert "https://maps.googleapis.com" in csp["script-src"] and "unpkg" not in page.headers["Content-Security-Policy"]
+    assert "openstreetmap" not in page.headers["Content-Security-Policy"]
     assert page.headers["X-Frame-Options"] == "DENY" and "noindex" in page.headers["X-Robots-Tag"]
-    for asset in re.findall(r'(?:src|href)="(https://unpkg\.com/[^"]+)"', page.text):
-        assert asset.startswith("https://unpkg.com/leaflet@1.9.4/")
-    assert page.text.count('integrity="sha256-') == 2 and "OpenStreetMap</a> contributors" in page.text
     assert "Every view is logged" in page.text
     # Tabs come from a fresh token, so a claim granted since the last sign-in shows after a reload.
     assert "getIdTokenResult(true)" in page.text and "getIdTokenResult()" not in page.text

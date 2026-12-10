@@ -1,4 +1,4 @@
-"""The /admin restyle: the app's Inter font is served locally, and the CSP gained only font-src 'self'."""
+"""The /admin look: the app's Inter font served locally, Google Maps instead of Leaflet, and an exact CSP."""
 import pytest
 
 from app.admin_page import FONT_PATH
@@ -6,14 +6,16 @@ from tests.test_moving_geofence import world  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.asyncio
 
-# The directives /admin had before the restyle (PR #16), plus font-src 'self' and nothing else.
+# Exactly these directives: Firebase (SRI-pinned), the Google Maps JavaScript API and its tiles, fonts and workers.
 EXPECTED_CSP = {
     "default-src": "'none'",
-    "script-src": "'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://unpkg.com",
-    "style-src": "'unsafe-inline' https://unpkg.com",
-    "img-src": "data: https://tile.openstreetmap.org",
-    "font-src": "'self'",
-    "connect-src": "'self' https://*.googleapis.com",
+    "script-src": "'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.gstatic.com https://apis.google.com "
+                  "https://maps.googleapis.com",
+    "style-src": "'unsafe-inline' https://fonts.googleapis.com",
+    "img-src": "data: blob: https://*.googleapis.com https://*.gstatic.com https://*.google.com https://*.ggpht.com",
+    "font-src": "'self' https://fonts.gstatic.com",
+    "connect-src": "'self' https://*.googleapis.com https://*.google.com https://www.gstatic.com",
+    "worker-src": "blob:",
     "base-uri": "'none'",
     "form-action": "'none'",
 }
@@ -30,7 +32,7 @@ async def test_font_route_serves_the_apps_inter(world):
     assert f'url({FONT_PATH}) format("truetype")' in page.text
 
 
-async def test_csp_gained_only_font_src(world):
+async def test_csp_is_exactly_firebase_and_google_maps(world):
     call, _, settings = world
     settings.firebase_web_api_key = "public-web-key"
     page = await call("anyone", "GET", "/../admin")
@@ -39,8 +41,22 @@ async def test_csp_gained_only_font_src(world):
     assert csp == EXPECTED_CSP
     assert frame.endswith("https://accounts.google.com") and frame.startswith("https://")
     assert page.headers["X-Frame-Options"] == "DENY" and "noindex" in page.headers["X-Robots-Tag"]
-    # Every CDN script and stylesheet keeps its SRI hash; no other third-party script was added.
-    assert page.text.count('src="https://') == page.text.count('integrity="sha') - 1 == 3
+    # The only static third-party scripts are Firebase's, SRI-pinned; Maps is loaded by the page itself on first use.
+    assert page.text.count('src="https://') == page.text.count('integrity="sha384-') == 2
+    for gone in ("leaflet", "unpkg", "openstreetmap.org/{z}", "tile.openstreetmap"):
+        assert gone not in page.text.lower()
+    assert page.headers["Referrer-Policy"] == "strict-origin"  # Maps browser keys are checked against the origin
+
+
+async def test_map_unavailable_without_a_key_and_key_injection(world):
+    call, _, settings = world
+    page = await call("anyone", "GET", "/../admin")
+    assert '"key": "", "mapId": ""' in page.text and "Map unavailable – Google Maps key not set" in page.text
+    settings.google_maps_browser_key = "browser-key-<x>"
+    settings.google_maps_map_id = "map123"
+    page = (await call("anyone", "GET", "/../admin")).text
+    assert '"key": "browser-key-\\u003cx>", "mapId": "map123"' in page  # can't close the script tag
+    assert "libraries=marker&loading=async&callback=__maitriMapsReady" in page
 
 
 async def test_theme_switch_and_app_artwork(world):

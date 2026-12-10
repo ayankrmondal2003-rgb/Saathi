@@ -67,10 +67,17 @@ class Settings(BaseSettings):
     responder_history_days: int = Field(30, ge=1, le=30)
     expired_grant_days: int = Field(7, ge=1)
     audit_days: int = Field(30, ge=1)
-    # Ended SOSes stay visible to the safety-ops team (details, last known locations, the 60 s trail, the timeline)
-    # for this many days after closing, then the snapshots and police-report rows are deleted (maintenance.py). Other
-    # cleanup never removes an ended SOS's events or volunteer requests earlier. Capped at 30: the privacy policy says 30.
-    incident_retention_days: int = Field(30, ge=1, le=30)
+    # Ended SOSes, for the safety-ops team (maintenance.py deletes per these; the privacy policy states both):
+    # - the summary (the incident row, timeline events, counts, police-report status, who responded; no locations, no
+    #   documents) for INCIDENT_SUMMARY_RETENTION_DAYS (12 months) after the SOS ends, then the SOS is deleted;
+    # - the locations (snapshots, the 60 s trail, the police message preview with its map link) for
+    #   INCIDENT_LOCATION_RETENTION_DAYS (30). Capped so a typo can't keep data longer than the policy says.
+    incident_summary_retention_days: int = Field(365, ge=30, le=365)
+    incident_location_retention_days: int = Field(30, ge=1, le=30)
+    # Google Maps JavaScript API on /admin: a browser key restricted to the admin page's origin (never the Android
+    # key), and an optional Map ID for vector maps and advanced markers. Unset: the page shows "Map unavailable".
+    google_maps_browser_key: str | None = None
+    google_maps_map_id: str | None = None
     # Automatic report to the nearest verified police station. OFF until police approval and DLT registration; even
     # when on, a report needs every condition in police.py: a real SOS from a release build, the user's own switch on,
     # a verified station with a phone, and the SOS still active after the grace period. Only a no-op sender exists.
