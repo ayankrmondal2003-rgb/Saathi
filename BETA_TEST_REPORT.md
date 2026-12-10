@@ -228,7 +228,7 @@ desktop browser with `ayankr.mondal056@gmail.com` (claims `admin` + `ops`).
 | # | Test | Result | Notes |
 |---|---|---|---|
 | 1 | Ops claim granted with `set_admin_claim.py --role ops`; `admin` kept | ✅ | Firebase shows `{admin: true, ops: true}` |
-| 2 | Volunteer review only, until signing in again | ✅ as designed | The browser kept its pre-grant ID token (no revocation on grant). After sign-out/in both tabs showed. See open item below |
+| 2 | Volunteer review only, until signing in again | ✅ as designed | The browser kept its pre-grant ID token (no revocation on grant). After sign-out/in both tabs showed. Fixed afterwards: see bug 10 |
 | 3 | `/admin` CSP and headers on Render | ✅ | `img-src data: https://tile.openstreetmap.org`, unpkg for script/style, `X-Frame-Options: DENY` |
 | 4 | Practice SOS from A (hold 3 s) | ✅ | "SOS is active", location ±17–20 m |
 | 5 | B gets "Practice SOS nearby · Under 500 m away" | ✅ | Only after Maitri was opened on B: installing the test build force-stops the app, and Android holds pushes for a force-stopped app |
@@ -262,6 +262,9 @@ Screenshots (phones; the `/admin` page was checked on the desktop browser):
    MapLibre needs ES 3.0 and fails natively. Phones below 3.0 now get a card with the coordinates and Open in Maps.
 9. **Location-queue cleanup failed on Android 8–9:** `use { }` on a SQLiteOpenHelper threw ClassCastException
    (that class only became AutoCloseable later). The queue now implements Closeable itself.
+10. **`/admin` hid the Live incidents tab after the ops claim was granted** (2026-12-10 run): the page chose its tabs
+    from the browser's cached ID token, so a new ops person had to sign out and in again. It now fetches a fresh
+    token at sign-in (`getIdTokenResult(true)`), so a reload is enough (#18, deployed on Render 2026-12-10).
 
 ## Open
 
@@ -270,7 +273,5 @@ Screenshots (phones; the `/admin` page was checked on the desktop browser):
   volunteer responder flow (needs an approved volunteer account near a test SOS). Both are covered by backend tests.
 - **Phone B** was disconnected for the evening run; its 150% text fixes were confirmed on Home earlier.
 - **Translations** are machine-drafted and marked for review by native speakers.
-- **`/admin` tabs after a claim change** come from the browser's cached ID token, so a new ops person must sign out
-  and in again. A one-line fix (`getIdTokenResult(true)` at sign-in) needs a deploy; not made yet.
 - **Live incidents, not checked by eye on 2026-12-10:** that "location updated N s ago" keeps resetting every ~5 s
   (page polling; no automated test), and the Escalate button (backend tests only).
