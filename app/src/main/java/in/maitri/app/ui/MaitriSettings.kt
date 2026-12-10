@@ -63,6 +63,7 @@ fun MaitriSettings(user: UserProfile?, onNavigate: (String) -> Unit, onLogout: (
     SettingsBoard(if (p.dark) R.drawable.maitri_dark_09 else R.drawable.maitri_light_09, 729, modifier,
         gapAt = KEEP_VIBRATING_Y, gapHeight = gap,
         footer = {
+            AdminPortalProfileRow(p, user?.uid)
             TextButton(onClick = onLogout, modifier = Modifier.padding(horizontal = 24.dp)) {
                 Text(strings.getString(S.settings_logout), color = p.accent)
             }
