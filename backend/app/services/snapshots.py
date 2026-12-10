@@ -10,7 +10,7 @@ closing, responder_locations on every update), so these rows are what the ended-
   services/incidents.py: revoke_incident_access; duress escalation calls capture_close itself). Only responders still
   helping at that moment: never invited, declined, revoked or left volunteers.
 
-Deleted INCIDENT_RETENTION_DAYS after the SOS closes (maintenance.py: cleanup).
+Deleted INCIDENT_LOCATION_RETENTION_DAYS (30) after the SOS closes (maintenance.py: cleanup).
 """
 from sqlalchemy import text
 

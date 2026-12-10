@@ -154,13 +154,13 @@ async def test_workers_expiry_closure_and_retention(world):
     await batch(cleanup)
     async with sessions.begin() as db:
         assert await db.scalar(text("SELECT latest_location IS NULL AND evaluated_center IS NULL FROM incidents"))
-        # Volunteer requests of an ended SOS stay for the safety team's 30-day review (INCIDENT_RETENTION_DAYS)...
+        # Volunteer requests of an ended SOS stay with its 12-month summary (INCIDENT_SUMMARY_RETENTION_DAYS)...
         assert await db.scalar(text("SELECT count(*) FROM incident_invitations WHERE id=:id"), {"id": invite})
         assert not await db.scalar(text("SELECT count(*) FROM incident_invitations WHERE status='PENDING'"))
-        await db.execute(text("UPDATE incidents SET ended_at=now()-interval '31 days'"))
+        await db.execute(text("UPDATE incidents SET ended_at=now()-interval '366 days'"))
     await batch(cleanup)
     async with sessions.begin() as db:
-        # ...and go once it ended more than 30 days ago.
+        # ...and go once it ended more than 12 months ago.
         assert not await db.scalar(text("SELECT count(*) FROM incident_invitations WHERE id=:id"), {"id": invite})
         assert not await db.scalar(text("SELECT count(*) FROM incident_responders"))
 

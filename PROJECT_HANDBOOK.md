@@ -156,7 +156,7 @@ flowchart LR
 | cron-job.org → API | `GET /ready` (never touches the database) | Every 10 minutes | `backend/app/main.py: ready`; `DEPLOYMENT.md` §4 |
 | Browser (/admin) → API | Firebase web sign-in, then `/api/admin/...` with the admin claim | When an admin reviews applications | `backend/app/admin.py: admin_page`, `admin` |
 | Browser (/admin, Live incidents) → API | `/api/admin/incidents...` with the ops claim: the list every 15 s, the selected open SOS's latest locations every 5 s, only while the tab is visible | While a safety-ops person has the tab open | `backend/app/admin_incidents.py` |
-| Browser (/admin, Live incidents) → OpenStreetMap, unpkg | Map tiles for the area shown (Referer = site origin only); Leaflet 1.9.4 JS/CSS pinned with SRI | Same | `backend/app/admin.py: PAGE`, `admin_page` (CSP) |
+| Browser (/admin, Live incidents, Police stations) → Google Maps JavaScript API | The Maps loader (on first use only, one map per view reused across selections), tiles for the area shown; the page sends `Referrer-Policy: strict-origin` so the browser key's website restriction works | Same | `backend/app/admin_page.py: loadMaps`, `MapView`; `admin.py: admin_page` (CSP) |
 | Browser (/l/token) → API | Polls `/l/<token>/location` | While a circle member without the app watches an SOS | `backend/app/live_link.py: live_page`, `live_location` |
 
 ### Inside the server
@@ -618,24 +618,32 @@ Screen numbers 01–14 are the design boards in `design-reference/` (`maitri · 
 - **Tabs.** The page reads the claims from a freshly fetched ID token (`getIdTokenResult(true)`, so a newly granted
   claim shows after a reload) and shows **Volunteer review** only for `admin` and
   **Live incidents** only for `ops` (both, with a switch, for an account that has both). The server checks the claim
-  again on every call. The page's CSP allows only Firebase, `https://unpkg.com` (Leaflet, SRI-pinned),
-  `https://tile.openstreetmap.org` images and fonts from the API itself (`font-src 'self'`); `X-Frame-Options: DENY`,
-  `noindex`, `no-store`.
+  again on every call. The page's CSP allows only Firebase (SRI-pinned), the Google Maps JavaScript API
+  (`maps.googleapis.com` script; `*.googleapis.com`, `*.gstatic.com`, `*.google.com`, `*.ggpht.com` images;
+  `fonts.googleapis.com` / `fonts.gstatic.com`; `worker-src blob:`) and fonts from the API itself; `X-Frame-Options:
+  DENY`, `noindex`, `no-store`, `Referrer-Policy: strict-origin` (Maps browser keys are checked against the origin).
 - **Look.** Styled like the app (`backend/app/admin_page.py`): the app's colours from `ui/theme/Theme.kt` /
   `MaitriPalette`, its Inter font (`GET /admin/assets/inter.ttf`, a copy of `app/src/main/res/font/inter.ttf` in
   `backend/app/static/`, cached for a year), and its logo, wordmark, map pins and icons as inline SVG in
   `backend/app/admin_look.py` (generated from the drawables by `backend/scripts/vector_to_svg.py`; regenerate rather
   than edit). Rail navigation on wide screens and the app's bottom bar on phones; a System / Light / Dark switch kept
-  in `localStorage` (`maitri-admin-theme`); OSM tiles darkened with a CSS filter in dark mode. Screenshots and
+  in `localStorage` (`maitri-admin-theme`); the map follows it (Google `colorScheme`; the map is rebuilt where it was,
+  because the scheme can only be set when a map is created). Screenshots and
   side-by-side comparisons with the design boards are in `docs/admin-look/`.
 - **Live incidents** (`backend/app/admin_incidents.py`). Notice at the top: "Location is shown only during an active
-  SOS. Every view is logged." Left: open SOSes (`GET /api/admin/incidents`, every 15 s), newest first, with status,
-  time since start, accepted / invited counts, nearest responder, and red **Stale location** (older than 2 min) /
-  **No responder yet (>3 min)** / **Escalated** badges; toggles for practice/test SOSes (off by default) and SOSes
-  ended in the last 24 h (summary only, not clickable). Right: a Leaflet + OpenStreetMap map of the selected SOS
-  (`GET /api/admin/incidents/{id}/live`, every 5 s): pink marker + accuracy circle for her, a faint 1 km circle (the
-  search radius), teal markers for responders still helping with a dashed line to her, and their status, distance
-  and last update. The map fits once per SOS, then stays where the person panned it. Polling runs only while the tab
+  SOS. Every view is logged." Two panes that each scroll under the page header (on phones: the list, then the SOS
+  full screen with "← Back to list"). Left: filters (search by name, email or phone, debounced; Today / Last 7 days /
+  This month / Pick a month / Custom; All / Active / Escalated / Ended; Real and Practice/test), a counts line ("42
+  SOS in Dec 2026 · 3 real · 39 practice · 2 escalated"), then the SOS history (`GET /api/admin/incidents?status=ALL
+  &q=&from=&to=&type=&cursor=&limit=`, 25 a page, "Load more"), grouped by day ("Today", "Yesterday", "Mon, 8 Dec")
+  with compact two-line rows ("12 min ago · lasted 4 min · 0/1 accepted"; "Dec 3, 6:39 PM" after a day). Open SOSes
+  are always pinned on top ("Active now", pulsing dot). ↑/↓ move between rows and Enter opens one; the open SOS is
+  in the URL (`#incident=<id>`), so refresh and back/forward keep it. Right: a Google map of the selected SOS
+  (`GET /api/admin/incidents/{id}/live`, every 5 s): a pink pulsing pin + accuracy circle for her, a faint 1 km circle
+  (the search radius), teal pins with initials for responders still helping with a dashed line to her, the nearest
+  police station as a small blue pin, and an info window on each pin (name, role, last update, accuracy, Open in
+  Google Maps). Without `GOOGLE_MAPS_BROWSER_KEY` the map area says "Map unavailable – Google Maps key not set" and
+  everything else works. The map fits once per SOS, then stays where the person panned it. Polling runs only while the tab
   is visible. **Copy location** ("lat,lng" + a Google Maps link), **Open in Google Maps**, **Escalate**. On 410 the
   map clears and shows "This SOS has ended – location hidden".
 - **What ops can and can't do.** See the latest point only (there's no trail), only while the SOS is open, only for
@@ -649,9 +657,10 @@ Screen numbers 01–14 are the design boards in `design-reference/` (`maitri · 
   event (actor = their `users` row if they use the app, else NULL with the uid in `metadata.admin_uid`).
 - **Navigation.** A floating rounded rail on wide screens (the app's bottom bar turned sideways, no divider line) and
   the app's bottom bar on phones: Volunteer review (admin), Live incidents (ops), Police stations (admin or ops).
-- **SOS details** (`GET /api/admin/incidents/{id}/detail`, ops only), for an open SOS and for 30 days after one ends
-  (`INCIDENT_RETENTION_DAYS`; then 410 `INCIDENT_EXPIRED`). "Include ended" takes a range (24 h / 7 days / 30 days)
-  and ended SOSes open in the same panel. It shows: the **nearest police station** (name, distance, phone, a Call
+- **SOS details** (`GET /api/admin/incidents/{id}/detail`, ops only), for an open SOS and for 12 months after one
+  ends (`INCIDENT_SUMMARY_RETENTION_DAYS`); locations only for 30 days (`INCIDENT_LOCATION_RETENTION_DAYS`), after
+  which the map area says "Locations deleted after 30 days (privacy policy)"; an SOS with no kept locations says "No
+  locations were kept for this SOS" instead of an empty map. It shows: the **nearest police station** (name, distance, phone, a Call
   button, Copy SOS details, "Unverified (OSM)" for unchecked OpenStreetMap entries) with the **police report** status
   (for example "Police report skipped: TEST_SOS") and whether her switch was on at SOS start; a **summary** (her name,
   phone, email, start/end, duration, how it ended, practice or real, radius, invited / accepted / declined, time to the
@@ -1626,9 +1635,8 @@ One application per user.
 | Inbox / notifications | `inbox_items` | As above | The recipient | **30 days** (`inbox.py: cleanup`) | Automatic |
 | Safety PINs | `safety_credentials` | **Argon2 hash** (never the PIN) | Nobody can read it | Until changed or the account is deleted | — |
 | Admin actions | `admin_audit_log` | As above | Admins (database) | Kept indefinitely: no retention query covers it (`maintenance.py`) | Manual only |
-| SOS audit trail | `incident_events` | As above | Owner/server; the safety team | **30 days** (`AUDIT_DAYS`), but never while the SOS is open or in the 30 days after it ends (`INCIDENT_RETENTION_DAYS`) (`maintenance.py: cleanup`) | Automatic |
-| Last known SOS locations | `incident_location_snapshots` (her point every 60 s, max 120, and at the end; each accepted responder's on accept and at the end) | As above | The safety team (ops) | **30 days after the SOS ends** (`INCIDENT_RETENTION_DAYS`, `maintenance.py: cleanup`) | Automatic; account deletion |
-| Police-report records | `police_reports` (status, reason, message preview) | As above | The safety team (ops) | 30 days after the SOS ends | Automatic |
+| SOS records (summary) | `incidents` (without locations), `incident_events`, `incident_invitations`, `police_reports` (status, reason) | As above | Owner/server; the safety team | **12 months after the SOS ends** (`INCIDENT_SUMMARY_RETENTION_DAYS`), then the whole SOS is deleted (`maintenance.py: delete_old_incidents`; an SOS whose photos or voice notes still exist waits for the media purge) | Automatic; account deletion |
+| Last known SOS locations | `incident_location_snapshots` (her point every 60 s, max 120, and at the end; each accepted responder's on accept and at the end); the police message preview (it has a map link) | As above | The safety team (ops) | **30 days after the SOS ends** (`INCIDENT_LOCATION_RETENTION_DAYS`, `maintenance.py: cleanup`) | Automatic; account deletion |
 | Police station directory | `police_stations` (public station data) | As above | Admins and the safety team | Until deactivated | Manual |
 | Settings (theme, language, vibration, keep-vibrating, crash reports) | Phone only (SharedPreferences) | No | The phone | Until changed or the app is uninstalled | Uninstall / clear data |
 | Startup cache | Phone DataStore `startup_cache` | No | The phone | Replaced on refresh; cleared on sign-out | Sign-out (`SafetyViewModel.bind`) |
@@ -1727,8 +1735,8 @@ and evidence; medical notes are encrypted and shown only to an accepted responde
 location 7 days after closing, media 30 days, inbox 30 days); crash reports (Crashlytics, opt-out) and server error
 reports (Sentry, scrubbed); the processors (Google Firebase, Google Maps for the app's map tiles, Render, Neon, Cloudflare, Sentry, OpenFreeMap for the live-location web page); data
 export and deletion; that Maitri does not call 112 or send SMS itself; and, in these words (also on the app's
-Privacy & data screen, `ui/MaitriPrivacyData.kt`): "During and for 30 days after an SOS, Maitri's authorised safety team can see the SOS details and the last known locations of you and your responders, to handle escalations and safety reviews. Accepted responders' verification details are visible to the safety team. Every view is logged." (with OpenStreetMap as the
-processor for that page's map); that last known locations are kept 30 days after an SOS; that the nearest police
+Privacy & data screen, `ui/MaitriPrivacyData.kt`): "During and after an SOS, Maitri's authorised safety team can see the SOS details and the last known locations of you and your responders, to handle escalations and safety reviews. Accepted responders' verification details are visible to the safety team. Every view is logged." and "SOS records are kept for 12 months; locations for 30 days." (with Google Maps as the
+processor for that page's map); that the nearest police
 station is looked up for every SOS and that automatic police reports are off and would need the user's own switch;
 and (volunteer sign-up screen and declaration, `tools/make_declaration_pdf.py`) that a volunteer's verification
 details may be viewed by the safety team when they respond to an SOS. `privacy.html` says this since 10 December 2026. **Unverified:** whether `privacy.html` still
@@ -1776,7 +1784,10 @@ All are read by `backend/app/config.py: Settings` (names are case-insensitive; `
 | `MOVEMENT_THRESHOLD_METERS` | no | `30` | Movement that triggers a new search |
 | `REEVALUATION_SECONDS` | no | `30` | Background search interval |
 | `ORPHANED_INCIDENT_HOURS` | no | `12` | Auto-close an SOS with no activity this long |
-| `INCIDENT_RETENTION_DAYS` | no | `30` (max 30) | Ended-SOS details and last known locations kept for the safety team |
+| `INCIDENT_SUMMARY_RETENTION_DAYS` | no | `365` (30–365) | Ended-SOS records (no locations) kept for the safety team, then deleted |
+| `INCIDENT_LOCATION_RETENTION_DAYS` | no | `30` (max 30) | Ended-SOS last known locations and trail kept for the safety team |
+| `GOOGLE_MAPS_BROWSER_KEY` | no | — | Maps JavaScript API key for `/admin` only: a **browser** key restricted to the API's website (HTTP referrer) and to the Maps JavaScript API. Never the Android key. Unset: "Map unavailable" |
+| `GOOGLE_MAPS_MAP_ID` | no | — | Optional Map ID (vector map, advanced markers with the pulsing pin). Unset: classic markers, default style |
 | `POLICE_REPORTING_ENABLED` | no | `false` | Global switch for automatic police reports. **Leave off**: needs police approval and DLT registration first, and even when on a report also needs a real SOS from a release build, the user's own switch on, a verified station with a phone, and the SOS still active after the grace period (`police.py`). Only a no-op sender exists |
 | `POLICE_REPORT_CHANNEL` | no | `none` | `none` or `sms`; both use the no-op sender until a provider is added |
 | `POLICE_REPORT_GRACE_SECONDS` | no | `60` | How long an SOS must stay active before a report may be sent |
@@ -1857,7 +1868,7 @@ uvicorn app.main:create_app --factory --reload
 
 | What | Command | Notes |
 |---|---|---|
-| Backend (235 tests) | `cd backend && .venv/Scripts/python.exe tests/run_isolated.py -q` | Starts an isolated PostGIS database and runs pytest |
+| Backend (242 tests) | `cd backend && .venv/Scripts/python.exe tests/run_isolated.py -q` | Starts an isolated PostGIS database and runs pytest |
 | API doc check | part of the suite (`tests/test_api_docs.py`); regenerate with `python scripts/api_docs.py` | |
 | Schema doc | part of the suite; regenerate with `UPDATE_SCHEMA_DOC=1` | `tests/test_schema_doc.py` |
 | App unit tests | `./gradlew :app:testDebugUnitTest` | JVM only |

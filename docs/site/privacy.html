@@ -35,7 +35,7 @@ show ads, or use your data for anything other than running Maitri.</p>
 <li><strong>Nearby volunteers</strong>: before accepting, only an approximate distance (for example "Under 500 m"). After accepting, until the SOS ends: your location, first name, medical notes, and your phone number if you allowed it.</li>
 <li><strong>You, when you help someone</strong>: the same, in the other direction. The person you help sees your first name, status and approximate distance.</li>
 <li><strong>Maitri reviewers</strong>: volunteer applications and documents, through links that expire after 5 minutes. Every view is logged.</li>
-<li><strong>Maitri's safety team</strong>: during and for 30 days after an SOS, Maitri's authorised safety team can see the SOS details and the last known locations of you and your responders, to handle escalations and safety reviews. Accepted responders' verification details (their volunteer application and documents) are visible to the safety team. Every view is logged. The team can't end an SOS for you.</li>
+<li><strong>Maitri's safety team</strong>: during and after an SOS, Maitri's authorised safety team can see the SOS details and the last known locations of you and your responders, to handle escalations and safety reviews. SOS records are kept for 12 months; locations for 30 days. Accepted responders' verification details (their volunteer application and documents) are visible to the safety team. Every view is logged. The team can't end an SOS for you.</li>
 <li><strong>Police</strong>: Maitri looks up the nearest police station for every SOS and shows it to the safety team. Automatic reports to the police are not active. If they are switched on in future, a report will only ever be sent when you have turned on "Report SOS to nearest police station" in the app (it is off unless you turn it on), the SOS is real, and it is still active after 60 seconds; the police station would get your name, live location and the time of the SOS.</li>
 </ul>
 
@@ -48,15 +48,17 @@ show ads, or use your data for anything other than running Maitri.</p>
 <tr><td>Cloudflare R2</td><td>Private storage for photos, voice notes and documents</td></tr>
 <tr><td>Google Maps (Maps SDK for Android)</td><td>The maps in the app. Map images are loaded from Google, which sees which map area is shown, your IP address and device information, under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. Because the map shown is around you or the person you are helping, Google can infer that area. Maitri does not send Google your name or account. "Open in Google Maps" hands the location to the Google Maps app only when you tap it.</td></tr>
 <tr><td>OpenFreeMap</td><td>Map images on the live-location web page that circle members without the app can open. It sees which map area is shown and the viewer's IP address, not who they are.</td></tr>
-<tr><td>unpkg (jsDelivr network)</td><td>Serves the map libraries used on the live-location web page and the safety team's page</td></tr>
-<tr><td>OpenStreetMap</td><td>Map images on the safety team's page. It sees which map area is shown and the team member's IP address, not who you are. A list of police stations from OpenStreetMap is imported by hand; nothing about you is sent.</td></tr>
+<tr><td>unpkg (jsDelivr network)</td><td>Serves the map library used on the live-location web page</td></tr>
+<tr><td>Google Maps (Maps JavaScript API)</td><td>The map on the safety team's page. Google sees which map area is shown and the team member's IP address and browser, under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>; not your name or account.</td></tr>
+<tr><td>OpenStreetMap</td><td>A list of police stations is imported from OpenStreetMap by hand; nothing about you is sent.</td></tr>
 <tr><td>Sentry</td><td>Server error reports</td></tr>
 </table>
 
 <h2>How long we keep it</h2>
 <ul>
 <li>SOS location on the SOS record: erased 7 days after the SOS ends.</li>
-<li>Last known locations kept for the safety team (yours at the end of the SOS and about once a minute during it, and your responders' when they accepted and at the end) and the SOS's details: deleted 30 days after the SOS ends.</li>
+<li>Last known locations kept for the safety team (yours at the end of the SOS and about once a minute during it, and your responders' when they accepted and at the end): deleted 30 days after the SOS ends.</li>
+<li>SOS records (when it started and ended, who was asked and who responded, the timeline, the police-report status; no locations): deleted 12 months after the SOS ends.</li>
 <li>SOS voice notes and photos: deleted 30 days after they were recorded.</li>
 <li>Notifications and SOS audit records: 30 days.</li>
 <li>Trips and check-ins: 7 days after they end.</li>

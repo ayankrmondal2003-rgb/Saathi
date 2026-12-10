@@ -5,7 +5,7 @@ accepted and are still authorised, so they can escalate (call 112 or local polic
 
 Privacy rules this module keeps:
 - Live coordinates only for open incidents (ACTIVE, RESOLUTION_REQUESTED, ESCALATION_REQUIRED): /live answers 410
-  INCIDENT_CLOSED once an SOS ends, and the list never carries coordinates. For INCIDENT_RETENTION_DAYS (30) after an
+  INCIDENT_CLOSED once an SOS ends, and the list never carries coordinates. For INCIDENT_LOCATION_RETENTION_DAYS (30) after an
   SOS ends, /detail shows the last known points kept at close and the 60 s trail (incident_location_snapshots), the
   timeline and the accepted responders' volunteer applications; after that it answers 410 INCIDENT_EXPIRED.
 - Responders only with an AUTHORIZED, unrevoked, unexpired incident_responders row who haven't left or said they
@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field
 from sqlalchemy import text
 
@@ -36,6 +36,7 @@ from app.schemas import Input
 
 router = APIRouter()
 OPEN = "('ACTIVE','RESOLUTION_REQUESTED','ESCALATION_REQUIRED')"
+PAGE, MAX_PAGE = 25, 50          # the paged SOS history: rows per page, and the most a client may ask for
 STALE_SECONDS = 120          # a location older than this is flagged "Stale location"
 NO_RESPONDER_SECONDS = 180   # no accepted responder after this: "No responder yet (>3 min)"
 VIEW_LOG_MINUTES = 5         # one audit row per person, action and incident in this window
@@ -82,9 +83,19 @@ def closed():
 
 
 @router.get("/api/admin/incidents")
-async def incident_list(status: Literal["OPEN", "ALL_RECENT"] = "OPEN", include_test: bool = False,
-                        ended_within: Literal["24h", "7d", "30d"] = "24h",
+async def incident_list(status: Literal["OPEN", "ALL_RECENT", "ALL", "ACTIVE", "ESCALATED", "ENDED"] = "OPEN",
+                        include_test: bool = False, ended_within: Literal["24h", "7d", "30d"] = "24h",
+                        q: str | None = Query(default=None, max_length=100),
+                        from_: datetime | None = Query(default=None, alias="from"), to: datetime | None = None,
+                        type: Literal["all", "real", "test"] = "all", cursor: str | None = Query(default=None, max_length=200),
+                        limit: int = Query(default=PAGE, ge=1, le=MAX_PAGE),
                         who=Depends(ops), db=Depends(database)):
+    """OPEN / ALL_RECENT: the live list (open SOSes, plus ended ones in the last 24 h / 7 / 30 days with
+    include_test), as a plain array. ALL / ACTIVE / ESCALATED / ENDED: the paged history, filtered by q (name, email,
+    phone), from/to (start time, to exclusive) and type; ended SOSes newest first, cursor-paged (limit <= 50), every
+    open SOS pinned on the first page whatever the filters, and counts for the whole filtered range."""
+    if status in ("ALL", "ACTIVE", "ESCALATED", "ENDED"):
+        return await incident_page(db, who, status, q, from_, to, type, cursor, limit)
     rows = (await db.execute(text(f"""
         SELECT i.id, i.status, i.is_test, i.started_at, i.ended_at, u.display_name, i.location_recorded_at,
                floor(extract(epoch FROM clock_timestamp() - i.started_at) / 60)::int AS minutes_since_start,
@@ -119,6 +130,74 @@ async def incident_list(status: Literal["OPEN", "ALL_RECENT"] = "OPEN", include_
                 "no_responder": is_open and r["accepted"] == 0 and r["seconds_since_start"] > NO_RESPONDER_SECONDS}
         items.append(item)
     return items
+
+
+LIST_COLUMNS = f"""i.id, i.status, i.is_test, i.started_at, i.ended_at, u.display_name,
+    extract(epoch FROM COALESCE(i.ended_at, clock_timestamp()) - i.started_at) AS duration,
+    (SELECT count(*) FROM incident_invitations v WHERE v.incident_id = i.id) AS invited,
+    (SELECT count(*) FROM incident_invitations v WHERE v.incident_id = i.id AND v.status = 'ACCEPTED') AS accepted,
+    i.status = 'ESCALATION_REQUIRED' OR EXISTS (SELECT 1 FROM incident_events e WHERE e.incident_id = i.id
+        AND e.event_type IN ('OPS_ESCALATED', 'DURESS_SIMULATION_TRIGGERED')) AS escalated"""
+ESCALATED = """(i.status = 'ESCALATION_REQUIRED' OR EXISTS (SELECT 1 FROM incident_events e WHERE e.incident_id = i.id
+    AND e.event_type IN ('OPS_ESCALATED', 'DURESS_SIMULATION_TRIGGERED')))"""
+
+
+def page_item(r):
+    return {"id": r["id"], "status": r["status"], "is_test": r["is_test"], "started_at": r["started_at"],
+            "ended_at": r["ended_at"], "duration_seconds": round(float(r["duration"])),
+            "display_name": r["display_name"] or "No name", "invited": r["invited"], "accepted": r["accepted"],
+            "escalated": r["escalated"]}
+
+
+def encode_cursor(started_at, incident_id):
+    return base64.urlsafe_b64encode(f"{started_at.isoformat()}|{incident_id}".encode()).decode().rstrip("=")
+
+
+def decode_cursor(cursor):
+    try:
+        started, incident = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode().split("|")
+        return datetime.fromisoformat(started), UUID(incident)
+    except (ValueError, UnicodeDecodeError):
+        raise HTTPException(400, {"code": "BAD_CURSOR", "message": "Invalid cursor"}) from None
+
+
+async def incident_page(db, who, status, q, start, end, kind, cursor, limit):
+    if start and end and end <= start:
+        raise HTTPException(422, {"code": "BAD_RANGE", "message": "'to' must be after 'from'"})
+    if start and end and (end - start).days > 400:
+        raise HTTPException(422, {"code": "BAD_RANGE", "message": "Pick at most about a year"})
+    for value in (start, end):
+        if value is not None and value.tzinfo is None:
+            raise HTTPException(422, {"code": "BAD_RANGE", "message": "Send from/to with a time zone offset"})
+    needle = (q or "").strip()
+    pattern = "%" + needle.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    digits = "".join(c for c in needle if c.isdigit())
+    filters = """(CAST(:q AS text) = '' OR lower(u.display_name) LIKE :pattern ESCAPE '\\' OR lower(u.email) LIKE :pattern ESCAPE '\\'
+            OR (length(:digits) >= 4 AND regexp_replace(COALESCE(u.phone_number, ''), '[^0-9]', '', 'g') LIKE '%' || :digits || '%'))
+        AND (CAST(:start AS timestamptz) IS NULL OR i.started_at >= :start)
+        AND (CAST(:end AS timestamptz) IS NULL OR i.started_at < :end)
+        AND (:kind = 'all' OR (:kind = 'test') = i.is_test)"""
+    by_status = {"ALL": "true", "ACTIVE": "i.status <> 'CLOSED'", "ENDED": "i.status = 'CLOSED'", "ESCALATED": ESCALATED}[status]
+    params = {"q": needle, "pattern": pattern, "digits": digits, "start": start, "end": end, "kind": kind}
+    after = decode_cursor(cursor) if cursor else None
+    rows = (await db.execute(text(f"""SELECT {LIST_COLUMNS} FROM incidents i JOIN users u ON u.id = i.victim_user_id
+        WHERE i.status = 'CLOSED' AND {filters} AND {by_status}
+          AND (CAST(:after_at AS timestamptz) IS NULL OR (i.started_at, i.id) < (CAST(:after_at AS timestamptz), CAST(:after_id AS uuid)))
+        ORDER BY i.started_at DESC, i.id DESC LIMIT :limit"""),
+        {**params, "after_at": after[0] if after else None, "after_id": after[1] if after else None,
+         "limit": limit + 1})).mappings().all()
+    more = len(rows) > limit
+    rows = rows[:limit]
+    pinned = [] if cursor else (await db.execute(text(f"""SELECT {LIST_COLUMNS} FROM incidents i
+        JOIN users u ON u.id = i.victim_user_id WHERE i.status <> 'CLOSED' ORDER BY i.started_at DESC LIMIT 50"""))).mappings().all()
+    counts = (await db.execute(text(f"""SELECT count(*) AS total, count(*) FILTER (WHERE NOT i.is_test) AS real,
+            count(*) FILTER (WHERE i.is_test) AS practice, count(*) FILTER (WHERE {ESCALATED}) AS escalated,
+            count(*) FILTER (WHERE i.status <> 'CLOSED') AS active
+        FROM incidents i JOIN users u ON u.id = i.victim_user_id WHERE {filters} AND {by_status}"""), params)).mappings().one()
+    await audit_throttled(db, who, "INCIDENT_LIST_VIEWED")
+    return {"items": [page_item(r) for r in rows],
+            "next_cursor": encode_cursor(rows[-1]["started_at"], rows[-1]["id"]) if more else None,
+            "pinned": [page_item(r) for r in pinned], "summary": dict(counts)}
 
 
 def coordinates(lat, lng):
@@ -207,7 +286,7 @@ async def escalate(incident_id: UUID, body: Escalation, who=Depends(ops), db=Dep
     return {"id": incident_id, "status": status, "escalated": True}
 
 
-# ---- Incident details, during and for INCIDENT_RETENTION_DAYS after an SOS (ops only) ----------------------------
+# ---- Incident details, during and for INCIDENT_SUMMARY_RETENTION_DAYS after an SOS (ops only) ----------------------------
 
 HOW_ENDED = {"RESOLVED": "Safety PIN", "ORPHANED": "Auto-closed after inactivity", "OTHER": "Other"}
 
@@ -230,14 +309,16 @@ async def accepted_responder(db, incident_id, user_id=None, application_id=None)
 async def incident_for_detail(db, incident_id, settings):
     row = (await db.execute(text("""SELECT i.*, u.display_name, u.email, u.phone_number,
             ST_Y(i.latest_location::geometry) AS lat, ST_X(i.latest_location::geometry) AS lng,
-            i.ended_at < now() - make_interval(days => :days) AS expired
+            i.ended_at < now() - make_interval(days => :days) AS expired,
+            i.ended_at < now() - make_interval(days => :location_days) AS locations_deleted
         FROM incidents i JOIN users u ON u.id = i.victim_user_id WHERE i.id = :id"""),
-        {"id": incident_id, "days": settings.incident_retention_days})).mappings().first()
+        {"id": incident_id, "days": settings.incident_summary_retention_days,
+         "location_days": settings.incident_location_retention_days})).mappings().first()
     if row is None:
         raise HTTPException(404, {"code": "INCIDENT_NOT_FOUND", "message": "No such SOS"})
     if row["status"] == "CLOSED" and row["expired"]:
         raise HTTPException(410, {"code": "INCIDENT_EXPIRED",
-                                  "message": f"Details are kept for {settings.incident_retention_days} days after an SOS ends"})
+                                  "message": f"SOS records are kept for {settings.incident_summary_retention_days} days after an SOS ends"})
     return row
 
 
@@ -248,7 +329,7 @@ def point(r, prefix=""):
 @router.get("/api/admin/incidents/{incident_id}/detail")
 async def incident_detail(incident_id: UUID, request: Request, who=Depends(ops), db=Depends(database)):
     """Summary, nearest police station, police report, timeline and accepted responders' volunteer applications, for
-    an open SOS or one that ended in the last INCIDENT_RETENTION_DAYS; for an ended one also the last known points and
+    an open SOS or one that ended in the last INCIDENT_SUMMARY_RETENTION_DAYS; for an ended one also the last known points and
     the 60 s trail. Audited (INCIDENT_DETAIL_VIEWED / INCIDENT_HISTORY_VIEWED, once per 5 min per person)."""
     settings = request.app.state.settings
     row = await incident_for_detail(db, incident_id, settings)
@@ -305,6 +386,9 @@ async def incident_detail(incident_id: UUID, request: Request, who=Depends(ops),
                 "reviewed_at": r["reviewed_at"], "approved_by": r["approved_by"], "consent_declared": r["consent_declared"],
                 "documents": await application_documents(db, r["user_id"])}} for r in responders],
         "last_known": None, "trail": [],
+        # Older than INCIDENT_LOCATION_RETENTION_DAYS: the summary stays, the locations are gone.
+        "locations_deleted": bool(closed and row["locations_deleted"]),
+        "location_retention_days": settings.incident_location_retention_days,
     }
     if closed:
         snaps = (await db.execute(text("""SELECT DISTINCT ON (subject, user_id) subject, user_id, reason, accuracy_m, recorded_at,
