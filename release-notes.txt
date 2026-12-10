@@ -1,12 +1,10 @@
-Maitri 0.9.5-beta.6 - responder history and live Google maps
+Maitri 0.9.6-beta.7 - police-report setting and clearer privacy
 
 What's new:
-- Every map is now a live Google map: drag, zoom and tilt it, tap it for full screen, and "Re-centre" to come back. Pink pin for the person who needs help, blue dot for you, teal dots for responders.
-- Volunteers: "Recent requests" on the Responder tab shows each SOS as its own card - Active, Incident resolved, SOS ended, Declined or Missed - and "View all history" opens your Responder history (also in Profile & settings).
-- When the person marks themselves safe, your card turns green straight away and you see "Incident resolved. Thank you for helping".
-- "On your way" shows "about 10 m away, approx. 1 min walk" and when the location was last updated, never raw coordinates. Use the menu to copy the location or open walking directions in Google Maps.
-- Before you accept, the request shows only an area ("within 500 m of you"), never where the person is.
-- Fixed: grey shapes around the map on "On your way" and "SOS is active".
+- Profile > "Report SOS to nearest police station": your own switch, off unless you turn it on. It isn't active during the beta, so no reports are sent yet. Your SOS screen says so too.
+- Privacy & data now says clearly what Maitri's safety team can see during and after an SOS. SOS records are kept for 12 months; locations for 30 days.
+- Volunteers: the sign-up form now tells you the safety team may see your verification details when you respond to an SOS.
+- For Maitri's safety team: a link to the admin portal on the sign-in screen and in Profile.
 
 Reminders:
 - SOS here is REAL: your circle gets an alert and your live location. Don't hold the SOS button for fun.
