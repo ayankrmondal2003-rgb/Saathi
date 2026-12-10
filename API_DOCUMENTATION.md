@@ -41,6 +41,7 @@ Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (tok
 | Method | Path | Access | What it does |
 |---|---|---|---|
 | GET | `/admin` | public | Admin page (HTML): Volunteer review (admin claim) and Live incidents (ops claim). Signs in with Firebase. |
+| GET | `/admin/assets/inter.ttf` | public | The app's Inter font for the /admin page. Public and long-cached: it's the same file the app ships. |
 | GET | `/api/admin/applications` | admin | Volunteer applications waiting for review, newest first. |
 | GET | `/api/admin/applications/{application_id}` | admin | One application with its documents' metadata. |
 | POST | `/api/admin/applications/{application_id}/decision` | admin | Approve or reject an application, with a note to the applicant. |

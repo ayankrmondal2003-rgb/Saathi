@@ -610,8 +610,16 @@ Screen numbers 01–14 are the design boards in `design-reference/` (`maitri · 
 - **Tabs.** The page reads the claims from a freshly fetched ID token (`getIdTokenResult(true)`, so a newly granted
   claim shows after a reload) and shows **Volunteer review** only for `admin` and
   **Live incidents** only for `ops` (both, with a switch, for an account that has both). The server checks the claim
-  again on every call. The page's CSP allows only Firebase, `https://unpkg.com` (Leaflet, SRI-pinned) and
-  `https://tile.openstreetmap.org` images; `X-Frame-Options: DENY`, `noindex`, `no-store`.
+  again on every call. The page's CSP allows only Firebase, `https://unpkg.com` (Leaflet, SRI-pinned),
+  `https://tile.openstreetmap.org` images and fonts from the API itself (`font-src 'self'`); `X-Frame-Options: DENY`,
+  `noindex`, `no-store`.
+- **Look.** Styled like the app (`backend/app/admin_page.py`): the app's colours from `ui/theme/Theme.kt` /
+  `MaitriPalette`, its Inter font (`GET /admin/assets/inter.ttf`, a copy of `app/src/main/res/font/inter.ttf` in
+  `backend/app/static/`, cached for a year), and its logo, wordmark, map pins and icons as inline SVG in
+  `backend/app/admin_look.py` (generated from the drawables by `backend/scripts/vector_to_svg.py`; regenerate rather
+  than edit). Rail navigation on wide screens and the app's bottom bar on phones; a System / Light / Dark switch kept
+  in `localStorage` (`maitri-admin-theme`); OSM tiles darkened with a CSS filter in dark mode. Screenshots and
+  side-by-side comparisons with the design boards are in `docs/admin-look/`.
 - **Live incidents** (`backend/app/admin_incidents.py`). Notice at the top: "Location is shown only during an active
   SOS. Every view is logged." Left: open SOSes (`GET /api/admin/incidents`, every 15 s), newest first, with status,
   time since start, accepted / invited counts, nearest responder, and red **Stale location** (older than 2 min) /

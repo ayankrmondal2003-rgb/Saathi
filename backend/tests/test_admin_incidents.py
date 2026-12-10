@@ -192,6 +192,7 @@ async def test_admin_page_csp_allows_leaflet_and_osm_only(world):
     assert csp["script-src"] == "'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://unpkg.com"
     assert csp["style-src"] == "'unsafe-inline' https://unpkg.com"
     assert csp["connect-src"] == "'self' https://*.googleapis.com" and csp["default-src"] == "'none'"
+    assert csp["font-src"] == "'self'"
     assert page.headers["X-Frame-Options"] == "DENY" and "noindex" in page.headers["X-Robots-Tag"]
     for asset in re.findall(r'(?:src|href)="(https://unpkg\.com/[^"]+)"', page.text):
         assert asset.startswith("https://unpkg.com/leaflet@1.9.4/")
