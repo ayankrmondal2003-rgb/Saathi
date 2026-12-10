@@ -607,7 +607,8 @@ Screen numbers 01–14 are the design boards in `design-reference/` (`maitri · 
   (`decide` → `volunteer_applications`; rejected volunteers become unavailable; the applicant gets a
   `VOLUNTEER_DECISION` inbox push).
 - **Access.** Only accounts with the Firebase custom claim `admin: true` (`admin.py: admin`).
-- **Tabs.** The page reads the claims from the ID token and shows **Volunteer review** only for `admin` and
+- **Tabs.** The page reads the claims from a freshly fetched ID token (`getIdTokenResult(true)`, so a newly granted
+  claim shows after a reload) and shows **Volunteer review** only for `admin` and
   **Live incidents** only for `ops` (both, with a switch, for an account that has both). The server checks the claim
   again on every call. The page's CSP allows only Firebase, `https://unpkg.com` (Leaflet, SRI-pinned) and
   `https://tile.openstreetmap.org` images; `X-Frame-Options: DENY`, `noindex`, `no-store`.
@@ -1849,7 +1850,9 @@ cd backend
 # remove either: add --remove (with the same --role)
 ```
 
-The person must sign out and in again (or wait for a token refresh) for the claim to appear in their token.
+After a grant, reloading `/admin` is enough: the page asks Firebase for a fresh ID token at sign-in
+(`getIdTokenResult(true)`), so the new claim and tab appear. Removing a claim revokes the account's sessions, so
+the server refuses its old tokens at once.
 
 ---
 

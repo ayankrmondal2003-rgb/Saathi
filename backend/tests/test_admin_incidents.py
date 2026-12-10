@@ -197,6 +197,8 @@ async def test_admin_page_csp_allows_leaflet_and_osm_only(world):
         assert asset.startswith("https://unpkg.com/leaflet@1.9.4/")
     assert page.text.count('integrity="sha256-') == 2 and "OpenStreetMap</a> contributors" in page.text
     assert "Every view is logged" in page.text
+    # Tabs come from a fresh token, so a claim granted since the last sign-in shows after a reload.
+    assert "getIdTokenResult(true)" in page.text and "getIdTokenResult()" not in page.text
 
 
 async def test_rate_window():
