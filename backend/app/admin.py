@@ -61,6 +61,14 @@ def throttle(request: Request, who: Identity):
                             headers={"Retry-After": "10"})
 
 
+async def staff(request: Request, who: Identity = Depends(identity)) -> Identity:
+    """Admin or ops: the police-station directory, which both reviewers and the safety team keep up to date."""
+    if not (who.admin or who.ops):
+        raise HTTPException(403, {"code": "STAFF_REQUIRED", "message": "This account isn't a Maitri reviewer or on the safety team"})
+    throttle(request, who)
+    return who
+
+
 async def admin(request: Request, who: Identity = Depends(identity)) -> Identity:
     if not who.admin:
         raise HTTPException(403, {"code": "ADMIN_REQUIRED", "message": "This account isn't a Maitri reviewer"})
@@ -69,11 +77,11 @@ async def admin(request: Request, who: Identity = Depends(identity)) -> Identity
 
 
 async def audit(db, who: Identity, action: str, application_id=None, file_id=None, decision=None, note=None,
-                incident_id=None):
+                incident_id=None, police_station_id=None):
     await db.execute(text("""INSERT INTO admin_audit_log(admin_uid, action, application_id, file_id, decision, note,
-        incident_id) VALUES (:uid, :action, :app, :file, :decision, :note, :incident)"""),
+        incident_id, police_station_id) VALUES (:uid, :action, :app, :file, :decision, :note, :incident, :station)"""),
         {"uid": who.uid, "action": action, "app": application_id, "file": file_id, "decision": decision, "note": note,
-         "incident": incident_id})
+         "incident": incident_id, "station": police_station_id})
 
 
 class Decision(Input):
@@ -103,18 +111,25 @@ async def application(application_id: UUID, who=Depends(admin), db=Depends(datab
         await db.execute(text("UPDATE volunteer_applications SET status='UNDER_REVIEW', updated_at=now() WHERE id=:id"),
                          {"id": application_id})
     await audit(db, who, "APPLICATION_OPENED", application_id)
-    docs = (await db.execute(text("""SELECT id, doc_type, mime_type, size_bytes, uploaded_at FROM stored_files
-        WHERE owner_user_id = :uid AND kind = 'VOLUNTEER_DOC' AND status = 'UPLOADED' ORDER BY doc_type, uploaded_at DESC"""),
-        {"uid": row["user_id"]})).mappings().all()
+    docs = await application_documents(db, row["user_id"])
     return {"id": row["id"], "status": "UNDER_REVIEW" if row["status"] == "SUBMITTED" else row["status"],
             "name": row["display_name"], "email": row["email"], "phone": row["phone_number"], "city": row["city"],
             "submitted_at": row["submitted_at"], "reviewer_notes": row["reviewer_notes"],
             "consent_declared": row["consent_declared"],
-            "documents": [{**dict(d), "label": DOC_NAMES[d["doc_type"]]} for d in docs]}
+            "documents": docs}
 
 
 @router.post("/api/admin/applications/{application_id}/documents/{file_id}/url")
 async def document_url(application_id: UUID, file_id: UUID, request: Request, who=Depends(admin), db=Depends(database)):
+    link = await signed_document(db, request, application_id, file_id)
+    await audit(db, who, "DOCUMENT_VIEWED", application_id, file_id)
+    return link
+
+
+async def signed_document(db, request: Request, application_id, file_id):
+    """A 5-minute download link for one uploaded document of this application (404 for any other file). Shared by
+    volunteer review and the safety team's responders panel (admin_incidents.py), which each check their own
+    access and write their own audit row."""
     bucket = bucket_for(request)
     row = (await db.execute(text("""SELECT f.object_key, f.mime_type FROM stored_files f
         JOIN volunteer_applications a ON a.user_id = f.owner_user_id
@@ -122,9 +137,16 @@ async def document_url(application_id: UUID, file_id: UUID, request: Request, wh
         {"file": file_id, "app": application_id})).mappings().first()
     if row is None:
         raise HTTPException(404, "Document not found")
-    await audit(db, who, "DOCUMENT_VIEWED", application_id, file_id)
     return {"url": bucket.url("GET", row["object_key"], REVIEW_URL_SECONDS), "mime_type": row["mime_type"],
             "expires_in": REVIEW_URL_SECONDS}
+
+
+async def application_documents(db, user_id):
+    """The uploaded volunteer documents of one account (metadata only), as volunteer review lists them."""
+    docs = (await db.execute(text("""SELECT id, doc_type, mime_type, size_bytes, uploaded_at FROM stored_files
+        WHERE owner_user_id = :uid AND kind = 'VOLUNTEER_DOC' AND status = 'UPLOADED' ORDER BY doc_type, uploaded_at DESC"""),
+        {"uid": user_id})).mappings().all()
+    return [{**dict(d), "label": DOC_NAMES[d["doc_type"]]} for d in docs]
 
 
 @router.post("/api/admin/applications/{application_id}/decision")

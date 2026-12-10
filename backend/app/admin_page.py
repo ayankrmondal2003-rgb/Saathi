@@ -32,6 +32,7 @@ COPY = _outline('<rect x="8.25" y="8.25" width="11.5" height="11.5" rx="2.5"/><p
 EXTERNAL = _outline('<path d="M13.75 4.25h6v6M19.5 4.5 11 13"/><path d="M17.75 13.75v3.5a2.5 2.5 0 0 1-2.5 2.5h-8.5a2.5 2.5 0 0 1-2.5-2.5v-8.5a2.5 2.5 0 0 1 2.5-2.5h3.5"/>')
 ALERT = _outline('<path d="M10.3 4.6 3.4 16.6a2 2 0 0 0 1.7 3h13.8a2 2 0 0 0 1.7-3L13.7 4.6a2 2 0 0 0-3.4 0Z"/><path d="M12 9.5v4M12 16.75v.01"/>')
 PHONE = _outline('<path d="M8.6 4.25H6.1a1.85 1.85 0 0 0-1.85 2c.6 7 6.5 12.9 13.5 13.5a1.85 1.85 0 0 0 2-1.85v-2.5l-3.6-1.5-1.9 1.9a10.5 10.5 0 0 1-4.6-4.6l1.9-1.9Z"/>')
+POLICE = _outline('<path d="M3.75 9.25 12 4.5l8.25 4.75"/><path d="M5.25 10v8.25M9.75 10v8.25M14.25 10v8.25M18.75 10v8.25M3.75 19.5h16.5"/>')
 GOOGLE = ('<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#4285F4" d="M21.6 12.23c0-.68-.06-1.36-.18-2.02H12v3.82h5.4a4.62 4.62 0 0 1-2 3.03v2.5h3.24c1.9-1.75 2.96-4.33 2.96-7.33Z"/>'
           '<path fill="#34A853" d="M12 22c2.7 0 4.97-.9 6.63-2.43l-3.24-2.51c-.9.6-2.05.96-3.39.96-2.6 0-4.81-1.76-5.6-4.12H3.06v2.59A10 10 0 0 0 12 22Z"/>'
           '<path fill="#FBBC05" d="M6.4 13.9a6 6 0 0 1 0-3.8V7.51H3.06a10 10 0 0 0 0 8.98L6.4 13.9Z"/>'
@@ -68,9 +69,11 @@ button,input,textarea{font:inherit;color:inherit}
 .nav .badge{position:absolute;top:-3px;right:2px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--sos);color:#fff;
  font-size:10px;font-weight:700;line-height:17px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
 @media (min-width:900px){
- .shell{background:linear-gradient(var(--divider),var(--divider)) 103px 0/1px 100% no-repeat}
- .nav{position:sticky;top:0;height:100vh;flex-direction:column;width:104px;flex:none;padding:96px 10px 16px}
- .nav button{padding:10px 4px}
+ /* A floating rounded card, like the app's bottom bar turned sideways; spacing, no line, separates it. */
+ .nav{position:sticky;top:12px;align-self:flex-start;height:calc(100vh - 24px);margin:12px 0 12px 12px;flex-direction:column;
+  width:96px;flex:none;padding:84px 8px 16px;background:var(--surface);border-radius:24px;box-shadow:var(--shadow)}
+ .nav button{padding:10px 2px}
+ .nav .badge{box-shadow:0 0 0 2px var(--surface)}
 }
 @media (max-width:899.98px){
  .nav{position:fixed;left:0;right:0;bottom:0;z-index:1000;justify-content:space-around;background:var(--bg);border-top:1px solid var(--divider);
@@ -226,6 +229,23 @@ textarea:focus{border-color:var(--accent);outline:none}
 .events .line{padding:10px 16px}
 .events .line+.line::before{left:16px}
 .evdot{width:8px;height:8px;border-radius:50%;background:var(--accent);opacity:.6;flex:none}
+.sumgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px 18px;margin:6px 0 0}
+.sumgrid .k{display:block;color:var(--muted);font-size:12px}
+.sumgrid .v{display:block;font-weight:600;overflow-wrap:anywhere}
+.police{background:var(--card);border-radius:20px;padding:16px 18px;margin:14px 0}
+.police .row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.police .actions{margin-top:12px}
+.caption{margin:14px 0 -6px}
+.person{background:var(--surface);border-radius:24px;box-shadow:var(--shadow);padding:16px;margin-bottom:12px}
+.person .phead{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.person .who2{display:flex;gap:12px;align-items:center;min-width:0}
+.photo{width:56px;height:56px;border-radius:50%;object-fit:cover;flex:none}
+.person .group{box-shadow:none;background:var(--bg);margin-top:12px}
+.fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.field{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--muted);font-weight:500}
+.field input{border:1px solid var(--divider);border-radius:12px;padding:10px 12px;background:var(--bg);color:var(--ink);font-size:14px}
+.field input:focus{border-color:var(--accent);outline:none}
+#stationMap{height:300px;border-radius:20px;margin:14px 0;z-index:0}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 """
 
@@ -233,6 +253,7 @@ BODY = """<div class=shell>
 <nav class=nav id=views aria-label="Admin sections" hidden>
  <button type=button data-v=review hidden><span class=pill>""" + art.MAITRI_SHIELD_CHECK + """</span>Volunteer review</button>
  <button type=button data-v=ops hidden><span class=pill>""" + art.MAITRI_PIN + """<span class=badge id=opsBadge hidden></span></span>Live incidents</button>
+ <button type=button data-v=police hidden><span class=pill>""" + POLICE + """</span>Police stations</button>
 </nav>
 <main class=main>
  <header class=top>
@@ -266,12 +287,20 @@ BODY = """<div class=shell>
   <div class="note info" style="margin-bottom:14px">""" + art.MAITRI_LOCK + """<span>Location is shown only during an active SOS. Every view is logged.</span></div>
   <div class=toolbar>
    <label class=toggle><input type=checkbox id=incTest><span class=sw></span>Show practice/test SOSes</label>
-   <label class=toggle><input type=checkbox id=incRecent><span class=sw></span>Include ended (last 24 h)</label>
+   <label class=toggle><input type=checkbox id=incRecent><span class=sw></span>Include ended</label>
+   <span id=incRange class=chips role=group aria-label="Ended within" hidden style="margin:0;padding:0"><button type=button class=fchip data-r=24h aria-pressed=true>24 h</button><button type=button class=fchip data-r=7d aria-pressed=false>7 days</button><button type=button class=fchip data-r=30d aria-pressed=false>30 days</button></span>
    <span id=incUpdated class="muted small"></span>
   </div>
   <div class=grid><div id=incList class=stack></div>
    <div id=incDetail class=card><div id=incHead></div>
-    <div class=mapcard id=mapWrap hidden><div id=map></div></div><div id=incActions class=actions style="margin-top:0"></div><div id=incResponders></div><div id=incEvents></div></div></div>
+    <p id=mapCaption class="eyebrow caption" hidden>Last known locations at end of SOS</p>
+    <div class=mapcard id=mapWrap hidden><div id=map></div></div><div id=incActions class=actions style="margin-top:0"></div>
+    <div id=incPolice></div><div id=incResponders></div><div id=incSummary></div><div id=incPeople></div><div id=incEvents></div></div></div>
+ </section>
+ <section id=police hidden>
+  <div class=toolbar><button type=button class="btn primary small" id=stAdd>+ Add station</button>
+   <label class=toggle><input type=checkbox id=stInactive><span class=sw></span>Show inactive</label><span id=stCount class="muted small"></span></div>
+  <div class=grid><div id=stList class=stack></div><div class=card id=stEdit></div></div>
  </section>
 </main>
 </div>"""
@@ -328,14 +357,16 @@ else {
       // Force a fresh ID token so a claim granted since the last sign-in shows after a reload.
       const claims = (await user.getIdTokenResult(true)).claims || {};
       const roles = {review: claims.admin === true, ops: claims.ops === true};
+      roles.police = roles.review || roles.ops;  // the station directory: reviewers and the safety team
       document.querySelectorAll("#views button").forEach(b => b.hidden = !roles[b.dataset.v]);
-      $("views").hidden = !(roles.review && roles.ops);
-      document.body.classList.toggle("has-nav", roles.review && roles.ops);
+      const several = ["review", "ops", "police"].filter(v => roles[v]).length > 1;
+      $("views").hidden = !several;
+      document.body.classList.toggle("has-nav", several);
       if (!roles.review && !roles.ops) { $("title").textContent = "No access yet"; msg("This account has no admin or safety-team access. Ask for the claim, then sign in again."); return; }
       setView(roles.review ? "review" : "ops");
     } else {
       $("in").onclick = () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e => msg(e.message));
-      stopOps(); view = null; $("app").hidden = $("ops").hidden = $("views").hidden = true; $("title").textContent = "Welcome";
+      stopOps(); view = null; $("app").hidden = $("ops").hidden = $("police").hidden = $("views").hidden = true; $("title").textContent = "Welcome";
       document.body.classList.remove("has-nav");
     }
   });
@@ -349,9 +380,9 @@ else {
   function setView(v) {
     view = v; msg("");
     document.querySelectorAll("#views button").forEach(b => { if (b.dataset.v === v) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-    $("title").textContent = v === "ops" ? "Live incidents" : "Volunteer review";
-    $("app").hidden = v !== "review"; $("ops").hidden = v !== "ops";
-    if (v === "ops") startOps(); else { stopOps(); load(); }
+    $("title").textContent = {ops: "Live incidents", police: "Police stations"}[v] || "Volunteer review";
+    $("app").hidden = v !== "review"; $("ops").hidden = v !== "ops"; $("police").hidden = v !== "police";
+    if (v === "ops") startOps(); else { stopOps(); if (v === "police") loadStations(); else load(); }
   }
   document.querySelectorAll("#views button").forEach(b => b.onclick = () => setView(b.dataset.v));
 
@@ -406,6 +437,7 @@ else {
 
   // ---- Live incidents (claim ops) ----
   let map = null, layer = null, fitted = false, selected = null, live = null, timers = [];
+  let range = "24h", detail = null, detailFor = null;  // the /detail view of the selected SOS (open or ended)
   const ago = s => s == null ? "never" : s < 90 ? Math.round(s) + " s ago" : Math.round(s / 60) + " min ago";
   const metres = m => m == null ? "–" : m < 1000 ? m + " m" : (m / 1000).toFixed(1) + " km";
   const walk = m => Math.max(1, Math.ceil(m * 1.3 / 80));  // the app's walkingMinutes(): streets ×1.3, 80 m a minute
@@ -429,17 +461,21 @@ else {
     if (!selected && !live) $("incHead").innerHTML = emptyState(ICON.pin, "Choose an SOS", "Its live map and responders appear here.");
     setTimeout(() => map.invalidateSize(), 0);
     refreshList(); if (selected) refreshLive();
-    timers = [setInterval(() => visible() && refreshList(), 15000), setInterval(() => visible() && selected && refreshLive(), 5000)];
+    timers = [setInterval(() => { if (visible()) { refreshList(); if (selected) loadDetail(selected); } }, 15000),
+              setInterval(() => visible() && selected && refreshLive(), 5000)];
   }
   function stopOps() { timers.forEach(clearInterval); timers = []; }
   document.addEventListener("visibilitychange", () => { if (visible()) { refreshList(); if (selected) refreshLive(); } });
-  document.addEventListener("maitri-theme", () => { if (live && layer) draw(live); });
-  $("incTest").onchange = $("incRecent").onchange = () => refreshList();
+  document.addEventListener("maitri-theme", () => { if (live && layer) draw(live); else if (detail && detail.closed && layer) drawLastKnown(detail); });
+  $("incTest").onchange = () => refreshList();
+  $("incRecent").onchange = () => { $("incRange").hidden = !$("incRecent").checked; refreshList(); };
+  document.querySelectorAll("#incRange button").forEach(b => b.onclick = () => {
+    range = b.dataset.r; document.querySelectorAll("#incRange button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); refreshList(); });
 
   async function refreshList() {
     if (!$("incList").children.length) $("incList").innerHTML = loadingState("Loading open SOSes…");
     try {
-      const rows = await api(`/api/admin/incidents?status=${$("incRecent").checked ? "ALL_RECENT" : "OPEN"}&include_test=${$("incTest").checked}`);
+      const rows = await api(`/api/admin/incidents?status=${$("incRecent").checked ? "ALL_RECENT" : "OPEN"}&include_test=${$("incTest").checked}&ended_within=${range}`);
       $("incUpdated").textContent = "Updated " + new Date().toLocaleTimeString();
       const open = rows.filter(r => r.status !== "CLOSED").length, badge = $("opsBadge");
       badge.hidden = !open; badge.textContent = open > 9 ? "9+" : String(open);
@@ -450,19 +486,21 @@ else {
           r.stale ? `<span class='chip wait'>${ICON.alert}Stale location</span>` : "",
           r.no_responder ? `<span class='chip bad'>${ICON.alert}No responder yet (&gt;3 min)</span>` : ""].join("");
         const accepted = `${esc(r.accepted)} responder${r.accepted === 1 ? "" : "s"} accepted`;
-        return `<button type=button class="req${ended ? " ended" : ""}" data-id="${esc(r.id)}" data-open="${ended ? 0 : 1}"${ended ? " aria-disabled=true" : ""}${r.id === selected ? " aria-current=true" : ""}>
+        return `<button type=button class=req data-id="${esc(r.id)}" data-open="${ended ? 0 : 1}"${r.id === selected || r.id === detailFor ? " aria-current=true" : ""}>
           <span class=row1><span class=name>${esc(r.display_name)}</span>${statusChip(r.status)}</span>
           <span class=sub style="display:block">${ended ? "Ended " + new Date(r.ended_at).toLocaleTimeString() + " · " : ""}Started ${esc(r.minutes_since_start)} min ago</span>
           <span class=sub style="display:block">${accepted} · ${esc(r.invited)} invited${ended ? "" : " · nearest " + metres(r.nearest_responder_m)}</span>
           ${flags ? `<span class=flags>${flags}</span>` : ""}</button>`;
       }).join("") : emptyState(ICON.shield, "No active SOS right now", "Open SOSes appear here within 15 seconds.");
       document.querySelectorAll("#incList .req[data-open='1']").forEach(el => el.onclick = () => select(el.dataset.id));
+      document.querySelectorAll("#incList .req[data-open='0']").forEach(el => el.onclick = () => selectEnded(el.dataset.id));
     } catch (e) { $("incList").innerHTML = ""; msg(e.message); }
   }
   function select(id) {
-    if (id !== selected) { selected = id; fitted = false; live = null; layer.clearLayers(); $("incHead").innerHTML = loadingState("Loading the live map…"); }
+    if (id !== selected) { selected = id; fitted = false; live = null; layer.clearLayers(); clearDetail(); $("incHead").innerHTML = loadingState("Loading the live map…"); }
+    detailFor = id; $("mapCaption").hidden = true;
     document.querySelectorAll("#incList .req").forEach(el => el.setAttribute("aria-current", String(el.dataset.id === id)));
-    $("mapWrap").hidden = false; map.invalidateSize(); refreshLive();
+    $("mapWrap").hidden = false; map.invalidateSize(); refreshLive(); loadDetail(id);
     if (narrow()) $("incDetail").scrollIntoView({behavior: smooth(), block: "start"});
   }
   async function refreshLive() {
@@ -476,8 +514,11 @@ else {
   function ended() {
     // Stop polling this SOS and drop everything that showed where anyone was.
     selected = null; live = null; layer.clearLayers(); $("mapWrap").hidden = true;
-    $("incHead").innerHTML = `<div class="note ended">${ICON.check}<span>This SOS has ended – location hidden.</span></div>`;
-    $("incActions").innerHTML = $("incResponders").innerHTML = $("incEvents").innerHTML = "";
+    const was = detailFor; clearDetail();
+    $("incHead").innerHTML = `<div class="note ended">${ICON.check}<span>This SOS has ended – location hidden.</span></div>
+      ${was ? `<div class=actions><button type=button class=btn id=seeEnded>${ICON.document}View the ended SOS</button></div>` : ""}`;
+    if (was) $("seeEnded").onclick = () => { $("incRecent").checked = true; $("incRange").hidden = false; selectEnded(was); };
+    $("incActions").innerHTML = $("incResponders").innerHTML = "";
     refreshList();
   }
   function draw(d) {
@@ -529,8 +570,191 @@ else {
         ${r.stale ? `<span class='chip wait' style="margin-top:6px">${ICON.alert}Stale location</span>` : ""}</span>
         ${r.location && r.distance_m != null ? `<span class=eta>${walk(r.distance_m)} min</span>` : ""}</div>`).join("") + "</div>"
       : emptyState(ICON.people, "Nobody has accepted yet", "Volunteers within 1 km have been asked."));
-    $("incEvents").innerHTML = "<h3>Recent events</h3><div class='group events'>" + d.events.map(e =>
+    if (!detail) $("incEvents").innerHTML = "<h3>Recent events</h3><div class='group events'>" + d.events.map(e =>
       `<div class=line><span class=evdot></span><span class=body><span class=t style="font-size:13.5px;font-weight:500">${esc(cap(e.type))}</span></span><span class="muted small">${new Date(e.at).toLocaleTimeString()}</span></div>`).join("") + "</div>";
+  }
+
+  // ---- SOS details (open, or ended in the last 30 days): summary, police, timeline, responders' verification ----
+  const EVENT = {TEST_INCIDENT_CREATED: "Practice SOS started", INCIDENT_CREATED: "SOS started", INVITATIONS_CREATED: "Volunteers asked",
+    TRUSTED_CONTACTS_ALERTED: "Circle notified", ACCEPTED: "Volunteer accepted", DECLINED: "Volunteer declined",
+    RESPONDER_STATUS_CHANGED: "Responder status changed", OPS_VIEWED: "Safety team viewed", OPS_ESCALATED: "Escalated by the safety team",
+    POLICE_REPORT_SKIPPED: "Police report skipped", POLICE_REPORT_SENT: "Police report sent",
+    INCIDENT_RESOLVED_WITH_SAFETY_PIN: "Ended with Safety PIN", INCIDENT_AUTO_EXPIRED: "Auto-closed after inactivity",
+    DURESS_SIMULATION_TRIGGERED: "Duress PIN entered", ACCESS_REVOKED: "Responder removed", RESPONDER_REPORT: "Responder reported a problem"};
+  const evName = e => (EVENT[e.type] || cap(e.type)) + (e.reason ? ": " + e.reason : "");
+  const span = s => s == null ? "–" : s < 90 ? s + " s" : s < 5400 ? Math.round(s / 60) + " min" : (s / 3600).toFixed(1) + " h";
+  const telHref = p => "tel:" + String(p || "").replace(/[^+0-9]/g, "");
+  function clearDetail() {
+    detail = null; detailFor = null;
+    ["incPolice", "incSummary", "incPeople", "incEvents"].forEach(id => $(id).innerHTML = "");
+  }
+  function selectEnded(id) {
+    selected = null; live = null; fitted = false; layer.clearLayers(); clearDetail(); detailFor = id;
+    document.querySelectorAll("#incList .req").forEach(el => el.setAttribute("aria-current", String(el.dataset.id === id)));
+    $("incHead").innerHTML = loadingState("Loading the ended SOS…"); $("incActions").innerHTML = $("incResponders").innerHTML = "";
+    $("mapWrap").hidden = false; $("mapCaption").hidden = false; map.invalidateSize(); loadDetail(id);
+    if (narrow()) $("incDetail").scrollIntoView({behavior: smooth(), block: "start"});
+  }
+  async function loadDetail(id) {
+    try { const d = await api(`/api/admin/incidents/${id}/detail`); if (id === detailFor) { detail = d; renderDetail(d); } }
+    catch (e) {
+      if (id !== detailFor) return;
+      if (e.status === 410) { clearDetail(); $("incHead").innerHTML = emptyState(ICON.clock, "Details no longer kept", e.message); }
+      else msg(e.message);
+    }
+  }
+  function sosText(d) {
+    const v = live && live.victim, k = d.last_known && d.last_known.victim, at = v || k;
+    const where = at ? `https://www.google.com/maps/search/?api=1&query=${at.lat},${at.lng}` : "no location";
+    const people = (live ? live.responders.map(r => `${r.name} (${words(r.assistance_status)}${r.distance_m != null ? ", " + metres(r.distance_m) : ""})`)
+      : d.responders.map(r => `${r.name} (${words(r.assistance_status)})`)).join("; ") || "none yet";
+    const ps = d.police_station;
+    return [`Maitri SOS: ${d.victim.name}${d.victim.phone ? " · " + d.victim.phone : ""}`,
+      `Started ${new Date(d.started_at).toLocaleString()}${d.ended_at ? " · ended " + new Date(d.ended_at).toLocaleString() : ""}`,
+      `Location: ${where}${v ? " (live, updated " + ago(v.age_seconds) + ")" : k ? " (last known at end of SOS)" : ""}`,
+      `Responders: ${people}`,
+      ps ? `Nearest police station: ${ps.name}${ps.phone ? " · " + ps.phone : ""}${ps.label ? " (" + ps.label + ")" : ""}` : ""].filter(Boolean).join("\n");
+  }
+  function renderDetail(d) {
+    if (d.closed) {
+      $("incHead").innerHTML = `<div class=detail-head><div><p class=eyebrow style="margin-bottom:4px">Ended SOS · ${esc(when(d.ended_at))}</p><h2>${esc(d.victim.name)}</h2></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${d.is_test ? "<span class='chip tag'>Practice</span>" : ""}<span class="chip ok">${ICON.check}${esc(d.how_ended || "Ended")}</span>${d.escalated ? "<span class='chip bad'>Escalated</span>" : ""}</div></div>`;
+      drawLastKnown(d);
+      const k = d.last_known && d.last_known.victim;
+      $("incActions").innerHTML = k ? `<button type=button class=btn id=openMaps>${ICON.external}Open last known location</button>` : "";
+      if (k) $("openMaps").onclick = () => window.open(`https://www.google.com/maps/search/?api=1&query=${k.lat},${k.lng}`, "_blank", "noopener,noreferrer");
+      $("incResponders").innerHTML = "";
+    }
+    const ps = d.police_station, rep = d.police_report;
+    $("incPolice").innerHTML = `<div class=police><p class=eyebrow style="margin:0 0 6px">Nearest police station</p>
+      ${ps ? `<div class=row><div><b style="font-size:16px">${esc(ps.name)}</b> ${ps.verified ? `<span class="chip ok">${ICON.check}Verified</span>` : `<span class="chip wait">${esc(ps.label || "Unverified")}</span>`}
+        <div class=kv><span>${metres(ps.distance_m)} away</span><span>${esc(ps.phone || "no phone on file")}</span>${ps.district ? `<span>${esc(ps.district)}</span>` : ""}</div></div></div>`
+        : `<p class=muted style="margin:0">No police station on file near her. Add one under Police stations.</p>`}
+      <div class=kv>${rep ? `<span class="chip ${rep.status === "SENT" ? "ok" : "plain"}">Police report ${esc(words(rep.status))}${rep.reason ? ": " + esc(rep.reason) : ""}</span>` : `<span class="chip plain">Police report: not decided yet</span>`}
+        <span class="chip plain">Her police report setting at start: ${d.police_report_opt_in == null ? "unknown" : d.police_report_opt_in ? "ON" : "OFF"}</span></div>
+      <div class=actions>${ps && ps.phone ? `<a class="btn primary" href="${esc(telHref(ps.phone))}">${ICON.phone}Call ${esc(ps.phone)}</a>` : ""}
+        <button type=button class="btn surface" id=copySos>${ICON.copy}Copy SOS details</button></div></div>`;
+    $("copySos").onclick = () => { const t = sosText(d); navigator.clipboard.writeText(t).then(() => msg("SOS details copied.", "ok"), () => msg(t, "ok")); };
+    const c = d.counts;
+    $("incSummary").innerHTML = `<h3>Summary</h3><div class=card style="padding:18px"><div class=sumgrid>
+      ${[["Person in need", d.victim.name], ["Phone", d.victim.phone || "–"], ["Email", d.victim.email || "–"],
+         ["Started", when(d.started_at)], ["Ended", d.ended_at ? when(d.ended_at) : "Still open"], ["Duration", span(d.duration_seconds)],
+         ["How it ended", d.closed ? (d.how_ended || "Ended") + (d.escalated ? " · escalated" : "") : d.escalated ? "Open · escalated" : "Open"],
+         ["Type", d.is_test ? "Practice / test" : "Real SOS"], ["Search radius", metres(d.radius_m)],
+         ["Volunteers", `${c.invited} invited · ${c.accepted} accepted · ${c.declined} declined`],
+         ["First accept", d.seconds_to_first_accept == null ? "No one accepted" : "after " + span(d.seconds_to_first_accept)],
+         ["App build", d.client_build || "not reported"]].map(([k, v]) => `<div><span class=k>${esc(k)}</span><span class=v>${esc(v)}</span></div>`).join("")}
+      </div></div>`;
+    $("incPeople").innerHTML = `<h3>Responders' verification</h3>` + (d.responders.length ? d.responders.map(r => {
+      const a = r.application;
+      return `<div class=person><div class=phead><div class=who2>
+          <span id="ph-${esc(r.user_id)}"><span class=avatar aria-hidden=true>${esc((r.name || "?").trim().charAt(0).toUpperCase())}</span></span>
+          <div><b style="font-size:15px">${esc(r.name)}</b><div class=kv style="margin-top:2px"><span>${esc(cap(r.assistance_status))}</span><span>accepted ${esc(when(r.accepted_at))}</span></div></div></div>
+          ${a ? appChip(a.status) : ""}</div>
+        <div class=kv><span>${esc(r.phone || "no phone")}</span><span>${esc(r.email || "no email")}</span><span>${esc(r.city || "no city")}</span></div>
+        ${a ? `<div class=kv><span>Applied ${esc(when(a.submitted_at) || "–")}</span><span>Approved ${esc(when(a.reviewed_at) || "–")}${a.approved_by ? " by " + esc(a.approved_by) : ""}</span></div>` : ""}
+        ${r.has_photo ? `<div class=actions style="flex-direction:row;flex-wrap:wrap"><button type=button class="btn small" data-photo="${esc(r.user_id)}">${ICON.image}Show profile photo</button></div>` : ""}
+        ${a && a.documents.length ? `<div class=group>${a.documents.map(doc => `<div class=line><span class=tile>${ICON[DOC_ICON[doc.doc_type]] || ICON.document}</span>
+          <span class=body><span class=t style="display:block">${esc(doc.label)}</span><span class=s style="display:block">Opens a 5-minute link · logged</span></span>
+          <button type=button class="btn small" data-app="${esc(a.id)}" data-doc="${esc(doc.id)}" aria-label="View ${esc(doc.label)}">${ICON.eye}<span class=lbl>View</span></button></div>`).join("")}</div>` : `<p class="muted small">No uploaded documents.</p>`}
+      </div>`; }).join("") : emptyState(ICON.people, "Nobody accepted this SOS", ""));
+    document.querySelectorAll("#incPeople [data-doc]").forEach(b => b.onclick = async () => {
+      try { const u = await api(`/api/admin/incidents/${d.id}/responders/${b.dataset.app}/documents/${b.dataset.doc}/url`, {method: "POST"});
+            window.open(u.url, "_blank", "noopener,noreferrer"); } catch (e) { msg(e.message); } });
+    document.querySelectorAll("#incPeople [data-photo]").forEach(b => b.onclick = async () => {
+      try { const r = await api(`/api/admin/incidents/${d.id}/responders/${b.dataset.photo}/photo`, {method: "POST"});
+            const img = document.createElement("img"); img.className = "photo"; img.alt = "Profile photo"; img.src = r.data_url;
+            $("ph-" + b.dataset.photo).replaceChildren(img); b.remove(); } catch (e) { msg(e.message); } });
+    $("incEvents").innerHTML = "<h3>Timeline</h3><div class='group events'>" + d.timeline.map(e =>
+      `<div class=line><span class=evdot></span><span class=body><span class=t style="font-size:13.5px;font-weight:500">${esc(evName(e))}</span></span><span class="muted small">${esc(new Date(e.at).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit"}))}</span></div>`).join("") + "</div>";
+  }
+  function drawLastKnown(d) {
+    layer.clearLayers();
+    const accent = css("--accent"), dark = document.documentElement.dataset.scheme === "dark", points = [];
+    const k = d.last_known || {victim: null, responders: []};
+    // The 60 s trail, faint, under the markers.
+    if (d.trail.length > 1) L.polyline(d.trail.map(t => [t.lat, t.lng]), {color: accent, weight: 3, opacity: .35, interactive: false}).addTo(layer);
+    if (k.victim) {
+      const at = [k.victim.lat, k.victim.lng]; points.push(at);
+      L.marker(at, {icon: L.divIcon({className: "mk", html: dark ? ICON.pinDark : ICON.pinLight, iconSize: [40, 40], iconAnchor: [20, 20]}), keyboard: false})
+        .bindTooltip(`<b>${esc(d.victim.name)}</b> · last known<br>${esc(when(k.victim.recorded_at))}`, {direction: "top", offset: [0, -18]}).addTo(layer);
+    }
+    for (const r of k.responders) {
+      const at = [r.lat, r.lng]; points.push(at);
+      L.marker(at, {icon: L.divIcon({className: "mk mk-resp", html: "", iconSize: [16, 16], iconAnchor: [8, 8]}), keyboard: false})
+        .bindTooltip(`<b>${esc(r.name)}</b> · ${r.reason === "CLOSE" ? "at end of SOS" : "when accepting"}<br>${esc(when(r.recorded_at))}`, {direction: "top", offset: [0, -8]}).addTo(layer);
+    }
+    d.trail.forEach(t => points.push([t.lat, t.lng]));
+    if (!fitted && points.length) { map.fitBounds(L.latLngBounds(points), {padding: [28, 28], maxZoom: 17}); fitted = true; }
+    if (!points.length) $("incHead").insertAdjacentHTML("beforeend", `<p class=muted>No locations were kept for this SOS.</p>`);
+  }
+
+  // ---- Police stations (admin or ops): the directory, with a small map to set the point ----
+  let stations = [], stMap = null;
+  const stChip = s => (s.verified ? `<span class="chip ok">${ICON.check}Verified</span>` : `<span class="chip wait">${s.source === "OSM" ? "Unverified (OSM)" : "Unverified"}</span>`)
+    + (s.active ? "" : `<span class="chip plain">Inactive</span>`);
+  $("stInactive").onchange = () => loadStations();
+  $("stAdd").onclick = () => editStation(null);
+  async function loadStations() {
+    if (!$("stList").children.length) $("stList").innerHTML = loadingState("Loading police stations…");
+    if (!$("stEdit").children.length) $("stEdit").innerHTML = emptyState(ICON.police, "Choose a station", "Or add one. Confirm the phone number with the station before marking it verified.");
+    try {
+      stations = await api(`/api/admin/police-stations?include_inactive=${$("stInactive").checked}`);
+      $("stCount").textContent = `${stations.length} station${stations.length === 1 ? "" : "s"}`;
+      $("stList").innerHTML = stations.length ? stations.map(s => `<button type=button class=req data-st="${esc(s.id)}">
+          <span class=row1><span class=name>${esc(s.name)}</span><span style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end">${stChip(s)}</span></span>
+          <span class=sub style="display:block">${esc(s.phone || "no phone")}${s.district ? " · " + esc(s.district) : ""}</span></button>`).join("")
+        : emptyState(ICON.police, "No police stations yet", "Add one, or import OpenStreetMap data with scripts/import_police_osm.py.");
+      document.querySelectorAll("#stList [data-st]").forEach(el => el.onclick = () => editStation(stations.find(s => s.id === el.dataset.st)));
+    } catch (e) { $("stList").innerHTML = ""; msg(e.message); }
+  }
+  function editStation(s) {
+    document.querySelectorAll("#stList [data-st]").forEach(el => el.setAttribute("aria-current", String(!!s && el.dataset.st === s.id)));
+    const f = (id, label, value, type = "text") => `<label class=field>${esc(label)}<input id=${id} type=${type} value="${esc(value ?? "")}"></label>`;
+    $("stEdit").innerHTML = `<div class=detail-head><h2>${s ? esc(s.name) : "New police station"}</h2><div style="display:flex;gap:6px;flex-wrap:wrap">${s ? stChip(s) : ""}</div></div>
+      <div class=fields style="margin-top:14px">${f("stName", "Name", s?.name)}${f("stPhone", "Phone", s?.phone, "tel")}${f("stAlt", "Other phone", s?.alt_phone, "tel")}
+        ${f("stDistrict", "District", s?.district)}${f("stAddress", "Address", s?.address)}</div>
+      <p class="muted small" style="margin:12px 0 0">Click the map or drag the pin to set the station's location.</p>
+      <div id=stationMap></div><div class=kv id=stPoint></div>
+      <div class=actions><button type=button class="btn primary" id=stSave>${ICON.check}${s ? "Save changes" : "Add station"}</button>
+        ${s && !s.verified ? `<button type=button class="btn green" id=stVerify>${ICON.shield}Mark verified</button>` : ""}
+        ${s ? `<button type=button class="btn outline" id=stActive>${s.active ? "Deactivate" : "Reactivate"}</button>` : ""}</div>`;
+    if (stMap) stMap.remove();
+    const start = s ? [s.lat, s.lng] : [22.06, 87.95];  // Purba Medinipur
+    stMap = L.map("stationMap").setView(start, s ? 15 : 10);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin",
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'}).addTo(stMap);
+    let point = s ? {lat: s.lat, lng: s.lng} : null, marker = null;
+    const showPoint = () => $("stPoint").innerHTML = point ? `<span>${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}</span>` : "<span>No location set yet</span>";
+    const place = ll => {
+      point = {lat: +ll.lat.toFixed(6), lng: +ll.lng.toFixed(6)};
+      if (!marker) { marker = L.marker(ll, {draggable: true, icon: L.divIcon({className: "mk", html: ICON.pinLight, iconSize: [36, 36], iconAnchor: [18, 18]})}).addTo(stMap);
+                     marker.on("dragend", () => place(marker.getLatLng())); }
+      else marker.setLatLng(ll);
+      showPoint();
+    };
+    if (point) place(L.latLng(point.lat, point.lng)); else showPoint();
+    stMap.on("click", e => place(e.latlng));
+    setTimeout(() => stMap.invalidateSize(), 0);
+    const val = id => $(id).value.trim();
+    $("stSave").onclick = async () => {
+      if (!val("stName")) return msg("Give the station a name.");
+      if (!point) return msg("Set the station's location on the map.");
+      const body = {name: val("stName"), phone: val("stPhone") || null, alt_phone: val("stAlt") || null,
+                    district: val("stDistrict") || null, address: val("stAddress") || null, lat: point.lat, lng: point.lng};
+      try { const saved = s ? await api(`/api/admin/police-stations/${s.id}`, {method: "PATCH", body: JSON.stringify(body)})
+                            : await api("/api/admin/police-stations", {method: "POST", body: JSON.stringify(body)});
+            msg(s ? "Station saved." : "Station added.", "ok"); await loadStations(); editStation(saved); } catch (e) { msg(e.message); }
+    };
+    if (s && !s.verified) $("stVerify").onclick = async () => {
+      if (!confirm("Mark verified? Only do this after confirming the phone number with the station.")) return;
+      try { const saved = await api(`/api/admin/police-stations/${s.id}`, {method: "PATCH", body: JSON.stringify({verified: true})});
+            msg("Marked verified.", "ok"); await loadStations(); editStation(saved); } catch (e) { msg(e.message); } };
+    if (s) $("stActive").onclick = async () => {
+      if (s.active && !confirm("Deactivate this station? It stops being suggested as the nearest station.")) return;
+      try { const saved = await api(`/api/admin/police-stations/${s.id}`, {method: "PATCH", body: JSON.stringify({active: !s.active})});
+            msg(s.active ? "Station deactivated." : "Station reactivated.", "ok"); await loadStations(); editStation(saved); } catch (e) { msg(e.message); } };
+    if (narrow()) $("stEdit").scrollIntoView({behavior: smooth(), block: "start"});
   }
 }
 """
@@ -538,7 +762,7 @@ else {
 ICONS = {"check": art.MAITRI_CHECK, "alert": ALERT, "logout": LOGOUT, "google": GOOGLE, "logo": _logo("ld_"),
          "document": art.MAITRI_DOCUMENT, "eye": art.MAITRI_EYE, "idcard": art.MAITRI_ID_CARD, "house": art.MAITRI_HOUSE,
          "shield": art.MAITRI_SHIELD_CHECK, "image": art.MAITRI_IMAGE, "pin": art.MAITRI_PIN, "people": art.MAITRI_PEOPLE,
-         "copy": COPY, "external": EXTERNAL, "phone": PHONE,
+         "copy": COPY, "external": EXTERNAL, "phone": PHONE, "police": POLICE, "clock": art.MAITRI_CLOCK,
          "pinLight": art.MAITRI_MAP_PIN_LIGHT, "pinDark": art.MAITRI_MAP_PIN_DARK}
 
 

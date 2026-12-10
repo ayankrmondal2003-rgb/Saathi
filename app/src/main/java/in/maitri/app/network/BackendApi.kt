@@ -17,7 +17,10 @@ data class HealthDto(@SerializedName("status") val status: String, @SerializedNa
 data class ProfileDto(@SerializedName("display_name") val name: String, @SerializedName("email") val email: String,
                       @SerializedName("responder_opt_in") val optedIn: Boolean, @SerializedName("responder_available") val available: Boolean,
                       @SerializedName("phone_number") val phoneNumber: String? = null, @SerializedName("city") val city: String? = null,
-                      @SerializedName("share_phone_in_sos") val sharePhoneInSos: Boolean = false)
+                      @SerializedName("share_phone_in_sos") val sharePhoneInSos: Boolean = false,
+                      @SerializedName("police_report_opt_in") val policeReportOptIn: Boolean = false)
+/** Profile & settings -> "Report SOS to nearest police station": only this field, so nothing else can change. */
+data class PolicePreferenceRequest(@SerializedName("police_report_opt_in") val policeReportOptIn: Boolean)
 /** Screen 14 partial update. Responder flags are never sent, so editing details cannot change availability. */
 data class ProfileDetailsRequest(@SerializedName("display_name") val name: String,
                                  @SerializedName("phone_number") val phoneNumber: String,
@@ -43,7 +46,17 @@ internal fun InvitationDto.canOpenIncoming(now: java.time.Instant = java.time.In
 data class DecisionDto(@SerializedName("decision") val decision: String)
 data class StatusDto(@SerializedName("status") val status: String)
 data class TestIncidentRequest(@SerializedName("is_test") val test: Boolean = true,
-                               @SerializedName("location") val location: FixDto? = null)
+                               @SerializedName("location") val location: FixDto? = null,
+                               /** release / beta / debug: the server never reports beta or debug SOSes to police. */
+                               @SerializedName("client_build") val clientBuild: String = clientBuild())
+
+/** The build type the server's police-report gate checks: debug builds, then any "-beta" version, else release. */
+internal fun clientBuild(debug: Boolean = `in`.maitri.app.BuildConfig.DEBUG,
+                         versionName: String = `in`.maitri.app.BuildConfig.VERSION_NAME): String = when {
+    debug -> "debug"
+    versionName.contains("beta", ignoreCase = true) -> "beta"
+    else -> "release"
+}
 data class IncidentDto(@SerializedName("id") val id: String, @SerializedName("status") val status: String)
 data class DeviceRegistrationDto(@SerializedName("fcm_token") val fcmToken: String,
                                  @SerializedName("platform") val platform: String = "ANDROID",
@@ -210,6 +223,7 @@ interface BackendApi {
     @GET("api/users/me") suspend fun profile(@Tag expected: ExpectedAccount? = null): ProfileDto
     @PUT("api/users/me") suspend fun profile(@Body request: ProfileRequest, @Tag expected: ExpectedAccount): ProfileDto
     @PATCH("api/users/me") suspend fun profileDetails(@Body request: ProfileDetailsRequest, @Tag expected: ExpectedAccount): ProfileDto
+    @PATCH("api/users/me") suspend fun policePreference(@Body request: PolicePreferenceRequest, @Tag expected: ExpectedAccount): ProfileDto
     @GET("api/incidents/active") suspend fun activeIncident(@Tag expected: ExpectedAccount): retrofit2.Response<ActiveIncidentDto>
     @POST("api/incidents") suspend fun createTest(@Header("Idempotency-Key") key: String, @Body request: TestIncidentRequest, @Tag expected: ExpectedAccount): IncidentDto
     @POST("api/devices/register") suspend fun registerDevice(@Body request: DeviceRegistrationDto, @Tag expected: ExpectedAccount): StatusDto

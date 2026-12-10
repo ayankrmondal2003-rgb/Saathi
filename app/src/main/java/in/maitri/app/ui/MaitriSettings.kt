@@ -28,6 +28,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.launch
 import `in`.maitri.app.R
 import `in`.maitri.app.R.string as S
 import `in`.maitri.app.data.UserProfile
@@ -46,8 +47,9 @@ fun MaitriSettings(user: UserProfile?, onNavigate: (String) -> Unit, onLogout: (
     // Approved volunteers: shown at once from the cached status, then confirmed by the server.
     var verified by remember(user?.uid) { mutableStateOf(`in`.maitri.app.startup.StartupCache
         .get<`in`.maitri.app.network.VolunteerStatusDto>(user?.uid, `in`.maitri.app.startup.StartupCache.VOLUNTEER)?.status == "APPROVED") }
-    // Volunteers get a "Responder history" row under "Keep vibrating"; the artwork below moves down to make room.
-    val gap = KEEP_VIBRATING_HEIGHT + if (verified) HISTORY_ROW_HEIGHT else 0
+    // Volunteers get a "Responder history" row under "Keep vibrating", and everyone gets the police-report row; the
+    // artwork below moves down to make room.
+    val gap = KEEP_VIBRATING_HEIGHT + (if (verified) HISTORY_ROW_HEIGHT else 0) + POLICE_ROW_HEIGHT
     LaunchedEffect(user?.uid) {
         val uid = user?.uid?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         verified = runCatching {
@@ -82,6 +84,7 @@ fun MaitriSettings(user: UserProfile?, onNavigate: (String) -> Unit, onLogout: (
         ProfileRow(343, 58, S.settings_vibrations, S.settings_vibrations_sub, strings.getString(S.settings_test)) { onNavigate("TestVibration") }
         KeepVibratingRow(p)
         if (verified) ResponderHistoryRow(p) { onNavigate("ResponderHistory") }
+        PoliceReportRow(p, user?.uid, KEEP_VIBRATING_Y + KEEP_VIBRATING_HEIGHT + if (verified) HISTORY_ROW_HEIGHT else 0)
         ProfileRow(401 + gap, 58, S.settings_pins, S.settings_pins_sub) { onNavigate("SafetyPin") }
         ProfileRow(510 + gap, 52, S.settings_language, S.settings_language_sub, language.getDisplayLanguage(language).replaceFirstChar { it.titlecase(language) }) { onNavigate("Language") }
         ProfileRow(562 + gap, 52, S.settings_themes, S.settings_themes_sub, strings.getString(themeNames.getValue(theme.themeMode))) { dialog = S.settings_themes }
@@ -137,6 +140,87 @@ internal fun ThemeDialog(names: Map<ThemeMode, String>, onDone: () -> Unit) {
 internal const val KEEP_VIBRATING_Y = 401
 internal const val KEEP_VIBRATING_HEIGHT = 72
 internal const val HISTORY_ROW_HEIGHT = 58
+internal const val POLICE_ROW_HEIGHT = 124
+
+/**
+ * Profile & settings -> "Report SOS to nearest police station": the user's own switch, default off, saved to the
+ * server (it follows them to another phone) and read when an SOS starts. Turning it on asks first; turning it off
+ * doesn't. Reporting isn't active during the beta, which the note under it says.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PoliceReportRow(p: MaitriPalette, uid: String?, y: Int) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var on by remember(uid) { mutableStateOf(`in`.maitri.app.data.PoliceReportPreference.get(context, uid)) }
+    var asking by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    LaunchedEffect(uid) {
+        val id = uid?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
+        runCatching { `in`.maitri.app.network.BackendClient.api.profile(`in`.maitri.app.network.ExpectedAccount(id)) }
+            .onSuccess { on = it.policeReportOptIn; `in`.maitri.app.data.PoliceReportPreference.set(context, id, it.policeReportOptIn) }
+    }
+    fun save(value: Boolean) {
+        val id = uid?.takeIf { it.isNotBlank() } ?: return
+        val before = on
+        on = value; saving = true
+        scope.launch {
+            runCatching {
+                `in`.maitri.app.network.BackendClient.api.policePreference(
+                    `in`.maitri.app.network.PolicePreferenceRequest(value), `in`.maitri.app.network.ExpectedAccount(id))
+            }.onSuccess {
+                on = it.policeReportOptIn
+                `in`.maitri.app.data.PoliceReportPreference.set(context, id, it.policeReportOptIn)
+            }.onFailure {
+                on = before
+                android.widget.Toast.makeText(context, tr("Couldn't save the setting. Check your connection and try again."),
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+            saving = false
+        }
+    }
+    Box(settingsSlot(24, y, 342, POLICE_ROW_HEIGHT).background(p.surface)) {
+        Box(Modifier.padding(start = 56.dp, end = 16.dp).fillMaxWidth().height(1.dp).background(p.divider))
+        Box(Modifier.padding(start = 16.dp, top = 14.dp).size(32.dp).background(p.background, RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.LocalPolice, null, Modifier.size(18.dp), tint = p.accent)
+        }
+        Row(Modifier.fillMaxSize().toggleable(value = on, enabled = !saving && uid != null, role = Role.Switch,
+                onValueChange = { want -> if (want) asking = true else save(false) })
+            .padding(start = 56.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Longer than the other rows' labels, so they wrap to two lines instead of shrinking or cutting off.
+            Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
+                Text(tr("Report SOS to nearest police station"), color = p.primary, fontSize = 14.sp, lineHeight = 17.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp))
+                Text(tr("Share your SOS with the nearest verified police station"), color = p.secondary, fontSize = 11.sp,
+                    lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(tr("Not active during beta – no reports are sent yet."), color = p.accent, fontSize = 10.sp, lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 3.dp), maxLines = 2)
+            }
+            Switch(checked = on, onCheckedChange = null, enabled = !saving && uid != null, modifier = Modifier.scale(0.8f))
+        }
+    }
+    if (asking) ModalBottomSheet(onDismissRequest = { asking = false }, containerColor = p.surface) {
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 28.dp)) {
+            Box(Modifier.size(44.dp).background(p.card, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.LocalPolice, null, Modifier.size(22.dp), tint = p.accent)
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(tr("Report SOS to nearest police station?"), color = p.primary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text(tr("If your SOS is still active after 60 seconds, Maitri will share your name, live location and SOS time with the nearest verified police station. You can turn this off anytime."),
+                color = p.secondary, fontSize = 14.sp, lineHeight = 20.sp)
+            Spacer(Modifier.height(20.dp))
+            Button(onClick = { asking = false; save(true) }, Modifier.fillMaxWidth().height(50.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = p.accent, contentColor = p.onAccent)) {
+                Text(tr("Turn on"), fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(onClick = { asking = false }, Modifier.fillMaxWidth().height(48.dp)) { Text(tr("Cancel"), color = p.accent) }
+        }
+    }
+}
 
 /** Profile & settings → Responder history (volunteers only), styled like the artwork's rows. */
 @Composable

@@ -33,7 +33,7 @@ The endpoint table below is generated from the server code by `backend/scripts/a
 ## Endpoints
 
 Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (token with the admin claim),
-**ops** (token with the ops claim).
+**ops** (token with the ops claim), **admin or ops** (either claim).
 
 
 ### `app.admin`
@@ -52,8 +52,11 @@ Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (tok
 | Method | Path | Access | What it does |
 |---|---|---|---|
 | GET | `/api/admin/incidents` | ops | Open SOSes (status=OPEN) or also those closed in the last 24 h (ALL_RECENT), newest first; test SOSes only with include_test=true. Counts, nearest responder distance, stale flags; no coordinates. Audited. |
+| GET | `/api/admin/incidents/{incident_id}/detail` | ops | Summary, nearest police station, police report, timeline and accepted responders' volunteer applications, for an open SOS or one that ended in the last INCIDENT_RETENTION_DAYS; for an ended one also the last known points and the 60 s trail. Audited (INCIDENT_DETAIL_VIEWED / INCIDENT_HISTORY_VIEWED, once per 5 min per person). |
 | POST | `/api/admin/incidents/{incident_id}/escalate` | ops | Records, once per open SOS, that ops escalated it outside Maitri (112, local police); the note goes to the audit log. The SOS stays as it is: ops can't change, close or resolve it. |
 | GET | `/api/admin/incidents/{incident_id}/live` | ops | Latest location of the SOS user and of the responders still helping, with distances and the last 20 event types. 410 INCIDENT_CLOSED once the SOS ends. Audited (once per 5 min per person). |
+| POST | `/api/admin/incidents/{incident_id}/responders/{application_id}/documents/{file_id}/url` | ops | A 5-minute link to one verification document of a volunteer who accepted this SOS. Every opening is audited (RESPONDER_DOCUMENT_VIEWED with the incident and file); the page only asks on a click. |
+| POST | `/api/admin/incidents/{incident_id}/responders/{user_id}/photo` | ops | The profile photo of a volunteer who accepted this SOS, as a data: URL (so the page needs no storage host in its CSP). Only on a click; audited as RESPONDER_DOCUMENT_VIEWED with the photo's file id. |
 
 ### `app.circle`
 
@@ -117,6 +120,14 @@ Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (tok
 | GET | `/health` | public | Liveness: the process is up. |
 | GET | `/health/db` | public | Deep check for manual diagnosis. It wakes the database; never point a monitor or keep-alive at it. |
 | GET | `/ready` | public | Cheap: answers from this process only and never opens a database connection, so Render's health check and the cron-job.org keep-alive keep the API warm without waking a suspended Neon compute. Database problems surface on the first API call and on /health/db. |
+
+### `app.police`
+
+| Method | Path | Access | What it does |
+|---|---|---|---|
+| GET | `/api/admin/police-stations` | admin or ops | Police stations for the safety team's directory, verified first, then by name. Inactive ones only on request. |
+| POST | `/api/admin/police-stations` | admin or ops | Add a police station by hand (source ADMIN). Audited. |
+| PATCH | `/api/admin/police-stations/{station_id}` | admin or ops | Edit, verify or deactivate a station. Each kind of change is audited separately. |
 
 ### `app.privacy`
 

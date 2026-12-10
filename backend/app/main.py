@@ -26,6 +26,7 @@ from app.live_link import router as live_router
 from app.checkins import CheckInScheduler
 from app.admin import router as admin_router
 from app.admin_incidents import router as admin_incidents_router
+from app.police import router as police_router, evaluate_due as police_due, sender_for as police_sender
 from app.responder_history import router as history_router
 from app.privacy import router as privacy_router, purge_sos_media
 from app.maintenance import cleanup as retention_cleanup
@@ -64,6 +65,12 @@ def create_app(settings=None, *, initialize_firebase=True):
                         await retention_cleanup(db, settings)
                 except (SQLAlchemyError, OSError):
                     logging.getLogger("surakshanet").warning("Geofence batch unavailable")
+                try:
+                    # Police-report gate for SOSes past their grace period (reporting is off; no-op sender only).
+                    async with app.state.sessions.begin() as db:
+                        await police_due(db, settings, police_sender(app, settings))
+                except (SQLAlchemyError, OSError):
+                    logging.getLogger("surakshanet").warning("Police-report check unavailable")
                 try:
                     await purge_sos_media(app.state.sessions, settings)
                 except (SQLAlchemyError, OSError):
@@ -159,6 +166,7 @@ def create_app(settings=None, *, initialize_firebase=True):
     app.include_router(live_router)
     app.include_router(admin_router)
     app.include_router(admin_incidents_router)
+    app.include_router(police_router)
     app.include_router(history_router)
     app.include_router(privacy_router)
     app.include_router(ws_router)

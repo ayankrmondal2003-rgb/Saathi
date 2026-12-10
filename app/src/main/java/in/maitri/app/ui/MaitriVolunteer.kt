@@ -530,7 +530,8 @@ internal fun MaitriVolunteerContent(
                 }
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = designBreaks(tr("I consent to document verification and agree to\nthe Volunteer Declaration.")),
+                    text = designBreaks(tr("I consent to document verification and agree to\nthe Volunteer Declaration.")) + "\n" +
+                        tr("When you respond to an SOS, Maitri's safety team may view your verification details."),
                     color = p.secondary,
                     fontSize = 11.sp,
                     lineHeight = 15.sp,

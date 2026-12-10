@@ -51,3 +51,16 @@ async def test_theme_switch_and_app_artwork(world):
     assert "maitri-admin-theme" in page and "localStorage" in page
     assert "#FFF9FA" in page and "#19151B" in page and "#B82055" in page and "#FF9CBE" in page
     assert 'aria-current' in page and "prefers-reduced-motion" in page
+
+
+async def test_rail_is_a_floating_card_without_a_divider_line(world):
+    call, _, _ = world
+    page = (await call("anyone", "GET", "/../admin")).text
+    css = page.split("<style>", 1)[1].split("</style>", 1)[0]
+    wide = css.split("@media (min-width:900px){", 1)[1].split("@media (max-width:899.98px)", 1)[0]
+    assert "border-right" not in wide and "linear-gradient(var(--divider)" not in css
+    assert "border-radius:24px" in wide and "background:var(--surface)" in wide and "margin:12px" in wide
+    assert "position:sticky" in wide and "calc(100vh - 24px)" in wide
+    # The phone bottom bar keeps its look (top line included).
+    phone = css.split("@media (max-width:899.98px){", 1)[1]
+    assert "position:fixed" in phone and "border-top:1px solid var(--divider)" in phone

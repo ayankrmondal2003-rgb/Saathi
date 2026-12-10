@@ -51,6 +51,8 @@ class ProfileDetailsEdit(Input):
     city: str | None = Field(default=None, max_length=128)
     # Accepted responders may call this number during an active SOS (screen 07 "Call").
     share_phone_in_sos: bool | None = None
+    # Profile & settings -> "Report SOS to nearest police station" (default off; read at SOS start).
+    police_report_opt_in: bool | None = None
 
     @field_validator("display_name")
     @classmethod
@@ -86,12 +88,16 @@ class Profile(ProfileEdit):
     phone_number: str | None = None
     city: str | None = None
     share_phone_in_sos: bool = False
+    police_report_opt_in: bool = False
 
 
 class CreateIncident(Input):
     # False (a real SOS) is accepted only in the beta environment; see services.incidents.create.
     is_test: bool
     location: Fix | None = None
+    # The app's build type. A police report is never sent for beta or debug builds, nor when it's missing (older
+    # apps). Not part of the idempotency hash, so a retry from before this field existed still matches.
+    client_build: Literal["release", "beta", "debug"] | None = None
 
 
 class Incident(BaseModel):

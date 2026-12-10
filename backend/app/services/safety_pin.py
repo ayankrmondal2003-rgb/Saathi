@@ -332,6 +332,8 @@ async def resolve_incident_with_pin(db, hub, incident_id: UUID, user, pin: str, 
                 status="ESCALATION_REQUIRED"
             )
         )
+        from app.services import snapshots
+        await snapshots.capture_close(db, incident_id)
         await service.audit(db, incident_id, user.id, "DURESS_SIMULATION_TRIGGERED")
         # In duress simulation: live tracking and responder connections remain running!
         return {

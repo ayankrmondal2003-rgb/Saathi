@@ -4,8 +4,10 @@ During an open SOS an ops person sees the SOS user's latest location and the loc
 accepted and are still authorised, so they can escalate (call 112 or local police) if help isn't reaching her.
 
 Privacy rules this module keeps:
-- Coordinates only for open incidents (ACTIVE, RESOLUTION_REQUESTED, ESCALATION_REQUIRED). A closed one answers
-  410 INCIDENT_CLOSED; the list shows closed ones (last 24 h) as a summary without location data.
+- Live coordinates only for open incidents (ACTIVE, RESOLUTION_REQUESTED, ESCALATION_REQUIRED): /live answers 410
+  INCIDENT_CLOSED once an SOS ends, and the list never carries coordinates. For INCIDENT_RETENTION_DAYS (30) after an
+  SOS ends, /detail shows the last known points kept at close and the 60 s trail (incident_location_snapshots), the
+  timeline and the accepted responders' volunteer applications; after that it answers 410 INCIDENT_EXPIRED.
 - Responders only with an AUTHORIZED, unrevoked, unexpired incident_responders row who haven't left or said they
   can't help; never invited, declined or idle volunteers. A responder fix older than 10 minutes is withheld, the
   same rule as the SOS user's own snapshot (services/incidents.py: build_snapshot).
@@ -18,6 +20,8 @@ that ops escalated outside Maitri (OPS_ESCALATED event + audit row) without chan
 every live path (her location updates, responders reading her location, the circle's live link, new volunteers
 joining) requires status ACTIVE; moving it to ESCALATION_REQUIRED would cut that help off.
 """
+import base64
+from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
@@ -25,7 +29,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import Field
 from sqlalchemy import text
 
-from app.admin import audit, throttle
+from app.admin import application_documents, audit, signed_document, throttle
+from app.files import bucket_for
 from app.core import Identity, database, identity
 from app.schemas import Input
 
@@ -78,6 +83,7 @@ def closed():
 
 @router.get("/api/admin/incidents")
 async def incident_list(status: Literal["OPEN", "ALL_RECENT"] = "OPEN", include_test: bool = False,
+                        ended_within: Literal["24h", "7d", "30d"] = "24h",
                         who=Depends(ops), db=Depends(database)):
     rows = (await db.execute(text(f"""
         SELECT i.id, i.status, i.is_test, i.started_at, i.ended_at, u.display_name, i.location_recorded_at,
@@ -93,10 +99,11 @@ async def incident_list(status: Literal["OPEN", "ALL_RECENT"] = "OPEN", include_
                EXISTS (SELECT 1 FROM incident_events e WHERE e.incident_id = i.id
                        AND e.event_type = 'OPS_ESCALATED') AS escalated
         FROM incidents i JOIN users u ON u.id = i.victim_user_id
-        WHERE (i.status IN {OPEN} OR (:recent AND i.status = 'CLOSED' AND i.ended_at > now() - interval '24 hours'))
+        WHERE (i.status IN {OPEN} OR (:recent AND i.status = 'CLOSED' AND i.ended_at > now() - make_interval(hours => :hours)))
           AND (:include_test OR NOT i.is_test)
         ORDER BY i.started_at DESC LIMIT 200"""),
-        {"recent": status == "ALL_RECENT", "include_test": include_test})).mappings().all()
+        {"recent": status == "ALL_RECENT", "include_test": include_test,
+         "hours": {"24h": 24, "7d": 168, "30d": 720}[ended_within]})).mappings().all()
     await audit_throttled(db, who, "INCIDENT_LIST_VIEWED")
     items = []
     for r in rows:
@@ -198,3 +205,158 @@ async def escalate(incident_id: UUID, body: Escalation, who=Depends(ops), db=Dep
     await ops_event(db, who, incident_id, "OPS_ESCALATED")
     await audit(db, who, "INCIDENT_ESCALATED", incident_id=incident_id, note=body.note.strip() or None)
     return {"id": incident_id, "status": status, "escalated": True}
+
+
+# ---- Incident details, during and for INCIDENT_RETENTION_DAYS after an SOS (ops only) ----------------------------
+
+HOW_ENDED = {"RESOLVED": "Safety PIN", "ORPHANED": "Auto-closed after inactivity", "OTHER": "Other"}
+
+
+async def accepted_responder(db, incident_id, user_id=None, application_id=None):
+    """The accepted responder of this incident matching the user or application id, or 404. Volunteer documents are
+    shown to ops only for volunteers who accepted this SOS (incident_invitations ACCEPTED, kept for 30 days)."""
+    row = (await db.execute(text("""SELECT v.recipient_user_id AS user_id, a.id AS application_id, u.photo_file_id
+        FROM incident_invitations v JOIN users u ON u.id = v.recipient_user_id
+        LEFT JOIN volunteer_applications a ON a.user_id = v.recipient_user_id
+        WHERE v.incident_id = :incident AND v.status = 'ACCEPTED'
+          AND (CAST(:user AS uuid) IS NULL OR v.recipient_user_id = :user)
+          AND (CAST(:app AS uuid) IS NULL OR a.id = :app) LIMIT 1"""),
+        {"incident": incident_id, "user": user_id, "app": application_id})).mappings().first()
+    if row is None:
+        raise HTTPException(404, {"code": "NOT_A_RESPONDER", "message": "Not an accepted responder of this SOS"})
+    return row
+
+
+async def incident_for_detail(db, incident_id, settings):
+    row = (await db.execute(text("""SELECT i.*, u.display_name, u.email, u.phone_number,
+            ST_Y(i.latest_location::geometry) AS lat, ST_X(i.latest_location::geometry) AS lng,
+            i.ended_at < now() - make_interval(days => :days) AS expired
+        FROM incidents i JOIN users u ON u.id = i.victim_user_id WHERE i.id = :id"""),
+        {"id": incident_id, "days": settings.incident_retention_days})).mappings().first()
+    if row is None:
+        raise HTTPException(404, {"code": "INCIDENT_NOT_FOUND", "message": "No such SOS"})
+    if row["status"] == "CLOSED" and row["expired"]:
+        raise HTTPException(410, {"code": "INCIDENT_EXPIRED",
+                                  "message": f"Details are kept for {settings.incident_retention_days} days after an SOS ends"})
+    return row
+
+
+def point(r, prefix=""):
+    return None if r[prefix + "lat"] is None else {"lat": round(float(r[prefix + "lat"]), 5), "lng": round(float(r[prefix + "lng"]), 5)}
+
+
+@router.get("/api/admin/incidents/{incident_id}/detail")
+async def incident_detail(incident_id: UUID, request: Request, who=Depends(ops), db=Depends(database)):
+    """Summary, nearest police station, police report, timeline and accepted responders' volunteer applications, for
+    an open SOS or one that ended in the last INCIDENT_RETENTION_DAYS; for an ended one also the last known points and
+    the 60 s trail. Audited (INCIDENT_DETAIL_VIEWED / INCIDENT_HISTORY_VIEWED, once per 5 min per person)."""
+    settings = request.app.state.settings
+    row = await incident_for_detail(db, incident_id, settings)
+    closed = row["status"] == "CLOSED"
+    counts = (await db.execute(text("""SELECT count(*) AS invited,
+            count(*) FILTER (WHERE status = 'ACCEPTED') AS accepted, count(*) FILTER (WHERE status = 'DECLINED') AS declined,
+            extract(epoch FROM min(responded_at) FILTER (WHERE status = 'ACCEPTED') - :started) AS first_accept
+        FROM incident_invitations WHERE incident_id = :id"""), {"id": incident_id, "started": row["started_at"]})).mappings().one()
+    station = (await db.execute(text("""SELECT s.id, s.name, s.address, s.phone, s.alt_phone, s.district, s.source, s.verified,
+            s.active, round(ST_Y(s.location::geometry)::numeric, 5)::float AS lat, round(ST_X(s.location::geometry)::numeric, 5)::float AS lng,
+            CASE WHEN i.latest_location IS NOT NULL THEN round(ST_Distance(s.location, i.latest_location))::int END AS live_distance_m
+        FROM incidents i JOIN police_stations s ON s.id = i.nearest_police_station_id WHERE i.id = :id"""),
+        {"id": incident_id})).mappings().first()
+    report = (await db.execute(text("""SELECT status, reason, message_preview, created_at, updated_at FROM police_reports
+        WHERE incident_id = :id"""), {"id": incident_id})).mappings().first()
+    events = (await db.execute(text("""SELECT event_type, created_at, metadata->>'reason' AS reason FROM incident_events
+        WHERE incident_id = :id
+        ORDER BY created_at, CASE WHEN event_type LIKE '%INCIDENT_CREATED' THEN 0 ELSE 1 END, id"""),
+        {"id": incident_id})).mappings().all()
+    responders = (await db.execute(text("""SELECT v.recipient_user_id AS user_id, v.responded_at AS accepted_at, v.outcome,
+            v.invite_distance_m, u.display_name, u.email, u.phone_number, u.city, u.photo_file_id IS NOT NULL AS has_photo,
+            r.assistance_status, a.id AS application_id, a.status AS application_status, a.submitted_at, a.reviewed_at,
+            a.consent_declared,
+            (SELECT l.admin_uid FROM admin_audit_log l WHERE l.application_id = a.id AND l.action = 'APPLICATION_DECIDED'
+             AND l.decision = 'APPROVED' ORDER BY l.created_at DESC LIMIT 1) AS approved_by
+        FROM incident_invitations v JOIN users u ON u.id = v.recipient_user_id
+        LEFT JOIN incident_responders r ON r.incident_id = v.incident_id AND r.responder_user_id = v.recipient_user_id
+        LEFT JOIN volunteer_applications a ON a.user_id = v.recipient_user_id
+        WHERE v.incident_id = :id AND v.status = 'ACCEPTED' ORDER BY v.responded_at"""), {"id": incident_id})).mappings().all()
+    escalated = any(e["event_type"] in ("OPS_ESCALATED", "DURESS_SIMULATION_TRIGGERED") for e in events) or row["status"] == "ESCALATION_REQUIRED"
+    body = {
+        "id": row["id"], "status": row["status"], "is_test": row["is_test"], "closed": closed,
+        "victim": {"name": row["display_name"] or "No name", "phone": row["phone_number"], "email": row["email"] or None},
+        "started_at": row["started_at"], "ended_at": row["ended_at"],
+        "duration_seconds": round(((row["ended_at"] or datetime.now(timezone.utc)) - row["started_at"]).total_seconds()),
+        "how_ended": HOW_ENDED.get(row["close_reason"]) if closed else None, "escalated": escalated,
+        "radius_m": row["radius_meters"], "client_build": row["client_build"],
+        "police_report_opt_in": row["police_report_opt_in"],
+        "counts": {"invited": counts["invited"], "accepted": counts["accepted"], "declined": counts["declined"]},
+        "seconds_to_first_accept": None if counts["first_accept"] is None else round(float(counts["first_accept"])),
+        "police_station": None if station is None else {
+            **{k: station[k] for k in ("id", "name", "address", "phone", "alt_phone", "district", "source", "verified", "active", "lat", "lng")},
+            "distance_m": row["nearest_police_distance_m"] if station["live_distance_m"] is None or closed else station["live_distance_m"],
+            "label": None if station["verified"] else "Unverified (OSM)" if station["source"] == "OSM" else "Unverified"},
+        "police_report": None if report is None else dict(report),
+        "timeline": [{"type": e["event_type"], "at": e["created_at"], "reason": e["reason"]} for e in events],
+        "responders": [{
+            "user_id": r["user_id"], "name": r["display_name"] or "Responder", "phone": r["phone_number"], "email": r["email"] or None,
+            "city": r["city"], "accepted_at": r["accepted_at"],
+            "assistance_status": r["assistance_status"] or {"LEFT": "LEFT_INCIDENT", "CANT_HELP": "UNABLE_TO_HELP"}.get(r["outcome"], "ACCEPTED"),
+            "has_photo": r["has_photo"],
+            "application": None if r["application_id"] is None else {
+                "id": r["application_id"], "status": r["application_status"], "submitted_at": r["submitted_at"],
+                "reviewed_at": r["reviewed_at"], "approved_by": r["approved_by"], "consent_declared": r["consent_declared"],
+                "documents": await application_documents(db, r["user_id"])}} for r in responders],
+        "last_known": None, "trail": [],
+    }
+    if closed:
+        snaps = (await db.execute(text("""SELECT DISTINCT ON (subject, user_id) subject, user_id, reason, accuracy_m, recorded_at,
+                captured_at, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng
+            FROM incident_location_snapshots WHERE incident_id = :id
+            ORDER BY subject, user_id, (reason = 'CLOSE') DESC, captured_at DESC"""), {"id": incident_id})).mappings().all()
+        names = {r["user_id"]: r["display_name"] or "Responder" for r in responders}
+        accepted = set(names)
+        body["last_known"] = {
+            "victim": next(({**point(s), "accuracy_m": s["accuracy_m"], "recorded_at": s["recorded_at"], "reason": s["reason"]}
+                            for s in snaps if s["subject"] == "VICTIM"), None),
+            "responders": [{"user_id": s["user_id"], "name": names[s["user_id"]], **point(s), "accuracy_m": s["accuracy_m"],
+                            "recorded_at": s["recorded_at"], "reason": s["reason"]}
+                           for s in snaps if s["subject"] == "RESPONDER" and s["user_id"] in accepted]}
+        trail = (await db.execute(text("""SELECT ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, captured_at
+            FROM incident_location_snapshots WHERE incident_id = :id AND subject = 'VICTIM' ORDER BY captured_at"""),
+            {"id": incident_id})).mappings().all()
+        body["trail"] = [{**point(t), "at": t["captured_at"]} for t in trail]
+    await audit_throttled(db, who, "INCIDENT_HISTORY_VIEWED" if closed else "INCIDENT_DETAIL_VIEWED", incident_id)
+    return body
+
+
+@router.post("/api/admin/incidents/{incident_id}/responders/{application_id}/documents/{file_id}/url")
+async def responder_document(incident_id: UUID, application_id: UUID, file_id: UUID, request: Request,
+                             who=Depends(ops), db=Depends(database)):
+    """A 5-minute link to one verification document of a volunteer who accepted this SOS. Every opening is audited
+    (RESPONDER_DOCUMENT_VIEWED with the incident and file); the page only asks on a click."""
+    await incident_for_detail(db, incident_id, request.app.state.settings)
+    await accepted_responder(db, incident_id, application_id=application_id)
+    link = await signed_document(db, request, application_id, file_id)
+    await audit(db, who, "RESPONDER_DOCUMENT_VIEWED", application_id, file_id, incident_id=incident_id)
+    return link
+
+
+@router.post("/api/admin/incidents/{incident_id}/responders/{user_id}/photo")
+async def responder_photo(incident_id: UUID, user_id: UUID, request: Request, who=Depends(ops), db=Depends(database)):
+    """The profile photo of a volunteer who accepted this SOS, as a data: URL (so the page needs no storage host in its
+    CSP). Only on a click; audited as RESPONDER_DOCUMENT_VIEWED with the photo's file id."""
+    await incident_for_detail(db, incident_id, request.app.state.settings)
+    responder = await accepted_responder(db, incident_id, user_id=user_id)
+    key = await db.scalar(text("""SELECT object_key FROM stored_files WHERE id = :id AND kind = 'PROFILE_PHOTO'
+        AND status = 'UPLOADED'"""), {"id": responder["photo_file_id"]}) if responder["photo_file_id"] else None
+    if key is None:
+        raise HTTPException(404, {"code": "NO_PHOTO", "message": "This volunteer has no profile photo"})
+    try:
+        found = await bucket_for(request).get(key)
+    except (ValueError, OSError):
+        found = None
+    if found is None:
+        raise HTTPException(404, {"code": "NO_PHOTO", "message": "The photo couldn't be loaded"})
+    data, mime = found
+    if mime not in ("image/jpeg", "image/png", "image/webp"):
+        mime = "image/jpeg"
+    await audit(db, who, "RESPONDER_DOCUMENT_VIEWED", responder["application_id"], responder["photo_file_id"], incident_id=incident_id)
+    return {"data_url": f"data:{mime};base64," + base64.b64encode(data).decode()}

@@ -86,6 +86,17 @@ class Bucket:
         response.raise_for_status()
         return int(response.headers.get("content-length", "0"))
 
+    async def get(self, key: str, max_bytes: int = 5_000_000) -> tuple[bytes, str] | None:
+        """The object's bytes and content type, or None if it doesn't exist. Refuses objects over max_bytes."""
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.get(self.url("GET", key, 60))
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        if len(response.content) > max_bytes:
+            raise ValueError("Object too large")
+        return response.content, response.headers.get("content-type", "application/octet-stream")
+
     async def delete(self, key: str) -> None:
         async with httpx.AsyncClient(timeout=10) as client:
             response = await client.delete(self.url("DELETE", key, 60))
