@@ -153,7 +153,8 @@ fun MaitriPrivacyData(onBack: () -> Unit, onDeleted: () -> Unit) {
             Text(tr("Stay in control of your information."), color = p.primary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(tr("Maitri keeps SOS locations for 7 days after an SOS ends and SOS photos and voice notes for 30 days. ") +
-                tr("Medical notes are encrypted and shown only to a responder helping you."), color = p.secondary, fontSize = 12.sp, lineHeight = 17.sp)
+                tr("Medical notes are encrypted and shown only to a responder helping you.") + "\n\n" +
+                tr("During an active SOS, Maitri's authorised safety team can see your live location and your responders' locations to help escalate. Every view is logged."), color = p.secondary, fontSize = 12.sp, lineHeight = 17.sp)
         }
         Spacer(Modifier.height(16.dp))
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = p.accent)

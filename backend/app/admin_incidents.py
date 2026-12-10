@@ -1,0 +1,200 @@
+"""Live incidents for the safety-ops team (Firebase custom claim {"ops": true}), shown on the /admin page.
+
+During an open SOS an ops person sees the SOS user's latest location and the locations of the volunteers who
+accepted and are still authorised, so they can escalate (call 112 or local police) if help isn't reaching her.
+
+Privacy rules this module keeps:
+- Coordinates only for open incidents (ACTIVE, RESOLUTION_REQUESTED, ESCALATION_REQUIRED). A closed one answers
+  410 INCIDENT_CLOSED; the list shows closed ones (last 24 h) as a summary without location data.
+- Responders only with an AUTHORIZED, unrevoked, unexpired incident_responders row who haven't left or said they
+  can't help; never invited, declined or idle volunteers. A responder fix older than 10 minutes is withheld, the
+  same rule as the SOS user's own snapshot (services/incidents.py: build_snapshot).
+- Only the latest point exists (incidents.latest_location, responder_locations); there is no trail to show.
+- Every view is audited (admin_audit_log), throttled to one row per person, action and incident per 5 minutes, and
+  the first look at an incident by each ops person adds an OPS_VIEWED incident event.
+
+Ops can't close, resolve or change the status of an SOS: only the user's Safety PIN ends it. "Escalate" records
+that ops escalated outside Maitri (OPS_ESCALATED event + audit row) without changing incidents.status, because
+every live path (her location updates, responders reading her location, the circle's live link, new volunteers
+joining) requires status ACTIVE; moving it to ESCALATION_REQUIRED would cut that help off.
+"""
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import Field
+from sqlalchemy import text
+
+from app.admin import audit, throttle
+from app.core import Identity, database, identity
+from app.schemas import Input
+
+router = APIRouter()
+OPEN = "('ACTIVE','RESOLUTION_REQUESTED','ESCALATION_REQUIRED')"
+STALE_SECONDS = 120          # a location older than this is flagged "Stale location"
+NO_RESPONDER_SECONDS = 180   # no accepted responder after this: "No responder yet (>3 min)"
+VIEW_LOG_MINUTES = 5         # one audit row per person, action and incident in this window
+RESPONDER_FIX_MINUTES = 10   # older responder fixes are withheld, as in the SOS user's own snapshot
+# Accepted and still able to help: the responders an ops person may locate.
+HELPING = """r.authorization_status = 'AUTHORIZED' AND r.revoked_at IS NULL AND r.access_expires_at > clock_timestamp()
+    AND r.assistance_status NOT IN ('LEFT_INCIDENT', 'UNABLE_TO_HELP')"""
+
+
+async def ops(request: Request, who: Identity = Depends(identity)) -> Identity:
+    if not who.ops:
+        raise HTTPException(403, {"code": "OPS_REQUIRED", "message": "This account isn't on the Maitri safety team"})
+    throttle(request, who)
+    return who
+
+
+async def audit_throttled(db, who: Identity, action: str, incident_id=None):
+    """Writes the audit row unless the same person logged the same action on the same incident in the window."""
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                     {"key": f"admin-audit:{who.uid}:{action}:{incident_id}"})
+    recent = await db.scalar(text(f"""SELECT 1 FROM admin_audit_log WHERE admin_uid = :uid AND action = :action
+        AND incident_id IS NOT DISTINCT FROM CAST(:incident AS uuid)
+        AND created_at > clock_timestamp() - interval '{VIEW_LOG_MINUTES} minutes' LIMIT 1"""),
+        {"uid": who.uid, "action": action, "incident": incident_id})
+    if not recent:
+        await audit(db, who, action, incident_id=incident_id)
+
+
+async def ops_event(db, who: Identity, incident_id, event_type: str):
+    """incident_events row for an ops action. Actor = the person's users row if they ever used the app, otherwise
+    NULL; the Firebase uid is always in metadata so the event stays traceable."""
+    await db.execute(text("""INSERT INTO incident_events(incident_id, actor_user_id, event_type, metadata)
+        VALUES (:incident, (SELECT id FROM users WHERE firebase_uid = :uid), :type, jsonb_build_object('admin_uid', CAST(:uid AS text)))"""),
+        {"incident": incident_id, "uid": who.uid, "type": event_type})
+
+
+async def escalated(db, incident_id) -> bool:
+    return bool(await db.scalar(text("""SELECT 1 FROM incident_events WHERE incident_id = :id
+        AND event_type = 'OPS_ESCALATED' LIMIT 1"""), {"id": incident_id}))
+
+
+def closed():
+    return HTTPException(410, {"code": "INCIDENT_CLOSED", "message": "This SOS has ended; its location is hidden"})
+
+
+@router.get("/api/admin/incidents")
+async def incident_list(status: Literal["OPEN", "ALL_RECENT"] = "OPEN", include_test: bool = False,
+                        who=Depends(ops), db=Depends(database)):
+    rows = (await db.execute(text(f"""
+        SELECT i.id, i.status, i.is_test, i.started_at, i.ended_at, u.display_name, i.location_recorded_at,
+               floor(extract(epoch FROM clock_timestamp() - i.started_at) / 60)::int AS minutes_since_start,
+               extract(epoch FROM clock_timestamp() - i.started_at) AS seconds_since_start,
+               extract(epoch FROM clock_timestamp() - i.location_recorded_at) AS location_age,
+               (SELECT count(*) FROM incident_invitations v WHERE v.incident_id = i.id) AS invited,
+               (SELECT count(*) FROM incident_responders r WHERE r.incident_id = i.id AND {HELPING}) AS accepted,
+               (SELECT round(min(ST_Distance(l.location, i.latest_location)))::int
+                  FROM incident_responders r JOIN responder_locations l ON l.user_id = r.responder_user_id
+                  WHERE r.incident_id = i.id AND {HELPING}
+                    AND l.recorded_at > clock_timestamp() - interval '{RESPONDER_FIX_MINUTES} minutes') AS nearest,
+               EXISTS (SELECT 1 FROM incident_events e WHERE e.incident_id = i.id
+                       AND e.event_type = 'OPS_ESCALATED') AS escalated
+        FROM incidents i JOIN users u ON u.id = i.victim_user_id
+        WHERE (i.status IN {OPEN} OR (:recent AND i.status = 'CLOSED' AND i.ended_at > now() - interval '24 hours'))
+          AND (:include_test OR NOT i.is_test)
+        ORDER BY i.started_at DESC LIMIT 200"""),
+        {"recent": status == "ALL_RECENT", "include_test": include_test})).mappings().all()
+    await audit_throttled(db, who, "INCIDENT_LIST_VIEWED")
+    items = []
+    for r in rows:
+        is_open = r["status"] != "CLOSED"
+        item = {"id": r["id"], "status": r["status"], "is_test": r["is_test"], "started_at": r["started_at"],
+                "ended_at": r["ended_at"], "minutes_since_start": r["minutes_since_start"],
+                "display_name": r["display_name"] or "No name", "invited": r["invited"],
+                "accepted": r["accepted"] if is_open else 0, "escalated": r["escalated"],
+                # Closed SOSes are a summary only: nothing derived from where anyone was.
+                "nearest_responder_m": r["nearest"] if is_open else None,
+                "location_recorded_at": r["location_recorded_at"] if is_open else None,
+                "stale": is_open and (r["location_age"] is None or r["location_age"] > STALE_SECONDS),
+                "no_responder": is_open and r["accepted"] == 0 and r["seconds_since_start"] > NO_RESPONDER_SECONDS}
+        items.append(item)
+    return items
+
+
+def coordinates(lat, lng):
+    return {"lat": float(lat), "lng": float(lng)} if lat is not None and lng is not None else None
+
+
+@router.get("/api/admin/incidents/{incident_id}/live")
+async def incident_live(incident_id: UUID, who=Depends(ops), db=Depends(database)):
+    row = (await db.execute(text("""
+        SELECT i.id, i.status, i.is_test, i.started_at, u.display_name,
+               round(ST_Y(i.latest_location::geometry)::numeric, 5) AS lat,
+               round(ST_X(i.latest_location::geometry)::numeric, 5) AS lng,
+               i.location_accuracy_meters, i.location_recorded_at, i.location_is_mock,
+               extract(epoch FROM clock_timestamp() - i.location_recorded_at) AS age
+        FROM incidents i JOIN users u ON u.id = i.victim_user_id WHERE i.id = :id"""),
+        {"id": incident_id})).mappings().first()
+    if row is None:
+        raise HTTPException(404, {"code": "INCIDENT_NOT_FOUND", "message": "No such SOS"})
+    if row["status"] == "CLOSED":
+        raise closed()
+    responders = (await db.execute(text(f"""
+        WITH fixes AS (
+            SELECT r.accepted_at, r.assistance_status, r.assistance_updated_at, u.display_name, l.recorded_at,
+                   l.location, l.accuracy_meters, i.latest_location,
+                   l.recorded_at > clock_timestamp() - interval '{RESPONDER_FIX_MINUTES} minutes' AS fresh,
+                   extract(epoch FROM clock_timestamp() - l.recorded_at) AS age
+            FROM incident_responders r JOIN users u ON u.id = r.responder_user_id
+            JOIN incidents i ON i.id = r.incident_id
+            LEFT JOIN responder_locations l ON l.user_id = r.responder_user_id
+            WHERE r.incident_id = :id AND {HELPING})
+        SELECT display_name, assistance_status, assistance_updated_at, accepted_at,
+               CASE WHEN fresh THEN round(ST_Y(location::geometry)::numeric, 5) END AS lat,
+               CASE WHEN fresh THEN round(ST_X(location::geometry)::numeric, 5) END AS lng,
+               CASE WHEN fresh THEN accuracy_meters END AS accuracy_m,
+               CASE WHEN fresh THEN recorded_at END AS recorded_at,
+               CASE WHEN fresh THEN age END AS age,
+               CASE WHEN fresh AND latest_location IS NOT NULL
+                    THEN round(ST_Distance(location, latest_location))::int END AS distance_m
+        FROM fixes ORDER BY accepted_at"""), {"id": incident_id})).mappings().all()
+    events = (await db.execute(text("""SELECT event_type, created_at FROM incident_events WHERE incident_id = :id
+        ORDER BY created_at DESC LIMIT 20"""), {"id": incident_id})).mappings().all()
+    await audit_throttled(db, who, "INCIDENT_LOCATION_VIEWED", incident_id)
+    await db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                     {"key": f"ops-viewed:{who.uid}:{incident_id}"})
+    if not await db.scalar(text("""SELECT 1 FROM incident_events WHERE incident_id = :id AND event_type = 'OPS_VIEWED'
+            AND metadata->>'admin_uid' = :uid LIMIT 1"""), {"id": incident_id, "uid": who.uid}):
+        await ops_event(db, who, incident_id, "OPS_VIEWED")
+    victim = None
+    if row["lat"] is not None:
+        victim = {**coordinates(row["lat"], row["lng"]), "accuracy_m": row["location_accuracy_meters"],
+                  "recorded_at": row["location_recorded_at"], "is_mock": bool(row["location_is_mock"]),
+                  "age_seconds": round(row["age"]) if row["age"] is not None else None,
+                  "stale": row["age"] is None or row["age"] > STALE_SECONDS}
+    return {
+        "id": row["id"], "status": row["status"], "is_test": row["is_test"], "started_at": row["started_at"],
+        "display_name": row["display_name"] or "No name", "search_radius_m": 1000, "victim": victim,
+        "escalated": await escalated(db, incident_id),
+        "responders": [{
+            "name": r["display_name"] or "Responder", "assistance_status": r["assistance_status"],
+            "accepted_at": r["accepted_at"], "location": None if r["lat"] is None else {
+                **coordinates(r["lat"], r["lng"]), "accuracy_m": r["accuracy_m"], "recorded_at": r["recorded_at"]},
+            "distance_m": r["distance_m"], "age_seconds": round(r["age"]) if r["age"] is not None else None,
+            "stale": r["age"] is None or r["age"] > STALE_SECONDS} for r in responders],
+        "events": [{"type": e["event_type"], "at": e["created_at"]} for e in events],
+    }
+
+
+class Escalation(Input):
+    note: str = Field(default="", max_length=500)
+
+
+@router.post("/api/admin/incidents/{incident_id}/escalate")
+async def escalate(incident_id: UUID, body: Escalation, who=Depends(ops), db=Depends(database)):
+    """Records, once per open SOS, that ops escalated it outside Maitri (112, local police); the note goes to the audit log. The SOS stays as it is: ops can't change, close or resolve it.
+
+    incidents.status is deliberately left alone (see the module docstring)."""
+    status = await db.scalar(text("SELECT status FROM incidents WHERE id = :id FOR UPDATE"), {"id": incident_id})
+    if status is None:
+        raise HTTPException(404, {"code": "INCIDENT_NOT_FOUND", "message": "No such SOS"})
+    if status == "CLOSED":
+        raise closed()
+    if await escalated(db, incident_id):
+        raise HTTPException(409, {"code": "ALREADY_ESCALATED", "message": "This SOS is already marked escalated"})
+    await ops_event(db, who, incident_id, "OPS_ESCALATED")
+    await audit(db, who, "INCIDENT_ESCALATED", incident_id=incident_id, note=body.note.strip() or None)
+    return {"id": incident_id, "status": status, "escalated": True}
