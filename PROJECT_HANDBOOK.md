@@ -1691,7 +1691,12 @@ written; check it).
 ### 9.6 Known security risks
 
 - Beta mode lets any verified account send **real** SOS alerts to nearby volunteers (only rate-limited).
-- The duress PIN can only be set through the API; there's no screen, so it isn't usable in practice.
+- The duress PIN can only be set through the API; there's no screen, so it isn't usable in practice. It also isn't
+  covert yet: it sets `ESCALATION_REQUIRED`, but every live path (`services/incidents.py: active`, `may_read`,
+  `is_authorized_participant`; `live_link.py`; `moving_geofence.py: FRESH`; `outbox_worker.py`) requires `ACTIVE`,
+  and the app treats `DURESS_SIMULATION` like a closed SOS (`network/PinResolution.kt: resolveWithPin`), so tracking
+  and responders stop. Making it real needs the app to keep tracking silently and those checks to accept the
+  status: a product decision. The safety-ops **Escalate** button avoids that status for the same reason.
 - One server worker; a crash or restart drops WebSocket connections (apps reconnect and poll).
 - Volunteer documents (ID, police certificate) are sensitive and have no automatic expiry in the code.
 - The profileable flag is only on benchmark builds, not release (`app/build.gradle.kts`, Baseline Profile plugin).
