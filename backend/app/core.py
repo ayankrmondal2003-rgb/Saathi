@@ -22,6 +22,9 @@ class Identity:
     phone_verified: bool = False
     # Firebase custom claim {"admin": true}, set by scripts/set_admin_claim.py; gates /api/admin only.
     admin: bool = False
+    # Firebase custom claim {"ops": true} (safety operations), set by the same script with --role ops; gates the
+    # live-incident routes in admin_incidents.py only. An account may carry both claims.
+    ops: bool = False
 
 
 async def identity(request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
@@ -43,7 +46,8 @@ async def identity(request: Request, credentials: HTTPAuthorizationCredentials |
     if not getattr(settings, "open_access", False) and claims["uid"] not in settings.test_account_uids:
         raise HTTPException(403, "Test account required")
     return Identity(claims["uid"], claims["email"] if email_ok else "", claims.get("name") or "", email_ok,
-                    claims.get("auth_time", 0), phone, bool(phone), claims.get("admin") is True)
+                    claims.get("auth_time", 0), phone, bool(phone), claims.get("admin") is True,
+                    claims.get("ops") is True)
 
 
 async def database(request: Request):

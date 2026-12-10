@@ -12,6 +12,9 @@ The endpoint table below is generated from the server code by `backend/scripts/a
   active; in `ENVIRONMENT=beta` any verified account may use the service, otherwise only `TEST_ACCOUNT_UIDS`.
 - **Admin:** `/api/admin/...` additionally needs the Firebase custom claim `{"admin": true}`
   (`backend/scripts/set_admin_claim.py`). The `/admin` page itself is public HTML that signs in with Firebase.
+- **Safety ops:** `/api/admin/incidents...` needs the custom claim `{"ops": true}` instead
+  (`set_admin_claim.py --role ops`); an account can hold both. Coordinates only for open SOSes (a closed one is
+  410 `INCIDENT_CLOSED`), only for responders still helping, and every view is written to `admin_audit_log`.
 - **Idempotency:** `POST /api/incidents` and `POST /api/circle-sharing/sessions` take an `Idempotency-Key` header
   (a UUID). Repeating a request with the same key returns the original result instead of creating a second one.
 - **Errors:** JSON `{"detail": ...}`. Where the app needs to react to a specific case, `detail` is
@@ -29,18 +32,27 @@ The endpoint table below is generated from the server code by `backend/scripts/a
 
 ## Endpoints
 
-Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (token with the admin claim).
+Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (token with the admin claim),
+**ops** (token with the ops claim).
 
 
 ### `app.admin`
 
 | Method | Path | Access | What it does |
 |---|---|---|---|
-| GET | `/admin` | public | Volunteer review page (HTML). Signs in with Firebase; its API calls need the admin claim. |
+| GET | `/admin` | public | Admin page (HTML): Volunteer review (admin claim) and Live incidents (ops claim). Signs in with Firebase. |
 | GET | `/api/admin/applications` | admin | Volunteer applications waiting for review, newest first. |
 | GET | `/api/admin/applications/{application_id}` | admin | One application with its documents' metadata. |
 | POST | `/api/admin/applications/{application_id}/decision` | admin | Approve or reject an application, with a note to the applicant. |
 | POST | `/api/admin/applications/{application_id}/documents/{file_id}/url` | admin | Short-lived download link for one document of the application. Logged. |
+
+### `app.admin_incidents`
+
+| Method | Path | Access | What it does |
+|---|---|---|---|
+| GET | `/api/admin/incidents` | ops | Open SOSes (status=OPEN) or also those closed in the last 24 h (ALL_RECENT), newest first; test SOSes only with include_test=true. Counts, nearest responder distance, stale flags; no coordinates. Audited. |
+| POST | `/api/admin/incidents/{incident_id}/escalate` | ops | Records, once per open SOS, that ops escalated it outside Maitri (112, local police); the note goes to the audit log. The SOS stays as it is: ops can't change, close or resolve it. |
+| GET | `/api/admin/incidents/{incident_id}/live` | ops | Latest location of the SOS user and of the responders still helping, with distances and the last 20 event types. 410 INCIDENT_CLOSED once the SOS ends. Audited (once per 5 min per person). |
 
 ### `app.circle`
 

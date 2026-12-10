@@ -32,6 +32,9 @@ The endpoint table below is generated from the server code by `backend/scripts/a
   active; in `ENVIRONMENT=beta` any verified account may use the service, otherwise only `TEST_ACCOUNT_UIDS`.
 - **Admin:** `/api/admin/...` additionally needs the Firebase custom claim `{"admin": true}`
   (`backend/scripts/set_admin_claim.py`). The `/admin` page itself is public HTML that signs in with Firebase.
+- **Safety ops:** `/api/admin/incidents...` needs the custom claim `{"ops": true}` instead
+  (`set_admin_claim.py --role ops`); an account can hold both. Coordinates only for open SOSes (a closed one is
+  410 `INCIDENT_CLOSED`), only for responders still helping, and every view is written to `admin_audit_log`.
 - **Idempotency:** `POST /api/incidents` and `POST /api/circle-sharing/sessions` take an `Idempotency-Key` header
   (a UUID). Repeating a request with the same key returns the original result instead of creating a second one.
 - **Errors:** JSON `{"detail": ...}`. Where the app needs to react to a specific case, `detail` is
@@ -49,13 +52,16 @@ The endpoint table below is generated from the server code by `backend/scripts/a
 
 ## Endpoints
 
-Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (token with the admin claim).
+Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (token with the admin claim),
+**ops** (token with the ops claim).
 """
 
 
 # For endpoints without a docstring. scripts/api_docs.py --check fails if any route has neither.
 DESCRIPTIONS = {
-    ("GET", "/admin"): "Volunteer review page (HTML). Signs in with Firebase; its API calls need the admin claim.",
+    ("GET", "/admin"): "Admin page (HTML): Volunteer review (admin claim) and Live incidents (ops claim). Signs in with Firebase.",
+    ("GET", "/api/admin/incidents"): "Open SOSes (status=OPEN) or also those closed in the last 24 h (ALL_RECENT), newest first; test SOSes only with include_test=true. Counts, nearest responder distance, stale flags; no coordinates. Audited.",
+    ("GET", "/api/admin/incidents/{incident_id}/live"): "Latest location of the SOS user and of the responders still helping, with distances and the last 20 event types. 410 INCIDENT_CLOSED once the SOS ends. Audited (once per 5 min per person).",
     ("GET", "/api/admin/applications"): "Volunteer applications waiting for review, newest first.",
     ("GET", "/api/admin/applications/{application_id}"): "One application with its documents' metadata.",
     ("POST", "/api/admin/applications/{application_id}/decision"): "Approve or reject an application, with a note to the applicant.",
@@ -138,6 +144,8 @@ def access(route):
         for d in dep.dependencies:
             walk(d)
     walk(route.dependant, root=True)
+    if "ops" in names:
+        return "ops"
     if any("admin" in n for n in names):
         return "admin"
     if names & {"account", "identity", "current_user", "verified_identity"}:

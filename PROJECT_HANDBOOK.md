@@ -15,7 +15,7 @@ provider's current price or limit). They are marked **Unverified** and should be
 environment variable or file that holds each one instead.
 
 **Snapshot.** Written against `master` at commit `03faae9` (app version **0.9.4-beta.5**, versionCode 904,
-`app/build.gradle.kts: defaultConfig`), backend migrations up to `0019`.
+`app/build.gradle.kts: defaultConfig`), backend migrations up to `0020`.
 
 ## Contents
 
@@ -64,6 +64,7 @@ It also supports everyday safety: **Share my trip** (the circle follows you whil
 | **Circle member** | Someone a user added as a trusted contact. If they also have Maitri and linked by code, they get pushes | Receives SOS alerts, the live location, evidence; is told about missed check-ins | `backend/app/services/trusted_contacts.py: dispatch_incident_alerts`, `backend/app/circle.py` |
 | **Volunteer / responder** | A user who applied, uploaded documents and was **approved** | Turns on "Available", gets nearby SOS requests, accepts, navigates to the person | `backend/app/routes.py: respond` (approval re-checked at accept), `backend/app/services/moving_geofence.py` |
 | **Admin** | A Firebase account with the custom claim `admin: true` | Reviews volunteer applications on the `/admin` page | `backend/app/admin.py: admin`, `backend/scripts/set_admin_claim.py` |
+| **Safety ops** | A Firebase account with the custom claim `ops: true` (can also hold `admin`) | Watches open SOSes on the `/admin` page's Live incidents tab and escalates outside Maitri (112, local police) when help isn't reaching her | `backend/app/admin_incidents.py: ops`, `backend/scripts/set_admin_claim.py --role ops` |
 
 ### Current status: beta
 
@@ -154,6 +155,8 @@ flowchart LR
 | API → Sentry | Server exceptions, scrubbed of coordinates, emails, phones and live-link tokens | When an error happens and `SENTRY_DSN` is set | `backend/app/telemetry.py: init_sentry`, `scrub` |
 | cron-job.org → API | `GET /ready` (never touches the database) | Every 10 minutes | `backend/app/main.py: ready`; `DEPLOYMENT.md` §4 |
 | Browser (/admin) → API | Firebase web sign-in, then `/api/admin/...` with the admin claim | When an admin reviews applications | `backend/app/admin.py: admin_page`, `admin` |
+| Browser (/admin, Live incidents) → API | `/api/admin/incidents...` with the ops claim: the list every 15 s, the selected open SOS's latest locations every 5 s, only while the tab is visible | While a safety-ops person has the tab open | `backend/app/admin_incidents.py` |
+| Browser (/admin, Live incidents) → OpenStreetMap, unpkg | Map tiles for the area shown (Referer = site origin only); Leaflet 1.9.4 JS/CSS pinned with SRI | Same | `backend/app/admin.py: PAGE`, `admin_page` (CSP) |
 | Browser (/l/token) → API | Polls `/l/<token>/location` | While a circle member without the app watches an SOS | `backend/app/live_link.py: live_page`, `live_location` |
 
 ### Inside the server
@@ -225,7 +228,7 @@ Android levels: `minSdk = 26` (Android 8.0), `targetSdk = 37`, `compileSdk = 37`
 | SQLAlchemy (asyncio) | ≥2.0.38,<2.1 | Database access (Core + raw SQL) | `backend/app/database/v1.py`, routes |
 | asyncpg | ≥0.30,<1 | PostgreSQL driver | `backend/app/database/engine.py` |
 | GeoAlchemy2 | ≥0.17,<1 | PostGIS geography columns | `backend/app/database/v1.py` |
-| Alembic | ≥1.14,<2 | Database migrations (0001–0019), run on every deploy | `backend/alembic/`, `backend/render-migrate.sh` |
+| Alembic | ≥1.14,<2 | Database migrations (0001–0020), run on every deploy | `backend/alembic/`, `backend/render-migrate.sh` |
 | Pydantic + pydantic-settings | ≥2.10 / ≥2.7 | Request models; settings from environment variables | `backend/app/schemas.py`, `backend/app/config.py` |
 | firebase-admin | ≥6.6,<8 | Verifies ID tokens, sends FCM, deletes Firebase users | `backend/app/core.py`, `services/outbox_worker.py`, `privacy.py` |
 | argon2-cffi | ≥23.1 | Hashes Safety PINs | `backend/app/services/safety_pin.py` |
@@ -604,6 +607,29 @@ Screen numbers 01–14 are the design boards in `design-reference/` (`maitri · 
   (`decide` → `volunteer_applications`; rejected volunteers become unavailable; the applicant gets a
   `VOLUNTEER_DECISION` inbox push).
 - **Access.** Only accounts with the Firebase custom claim `admin: true` (`admin.py: admin`).
+- **Tabs.** The page reads the claims from the ID token and shows **Volunteer review** only for `admin` and
+  **Live incidents** only for `ops` (both, with a switch, for an account that has both). The server checks the claim
+  again on every call. The page's CSP allows only Firebase, `https://unpkg.com` (Leaflet, SRI-pinned) and
+  `https://tile.openstreetmap.org` images; `X-Frame-Options: DENY`, `noindex`, `no-store`.
+- **Live incidents** (`backend/app/admin_incidents.py`). Notice at the top: "Location is shown only during an active
+  SOS. Every view is logged." Left: open SOSes (`GET /api/admin/incidents`, every 15 s), newest first, with status,
+  time since start, accepted / invited counts, nearest responder, and red **Stale location** (older than 2 min) /
+  **No responder yet (>3 min)** / **Escalated** badges; toggles for practice/test SOSes (off by default) and SOSes
+  ended in the last 24 h (summary only, not clickable). Right: a Leaflet + OpenStreetMap map of the selected SOS
+  (`GET /api/admin/incidents/{id}/live`, every 5 s): pink marker + accuracy circle for her, a faint 1 km circle (the
+  search radius), teal markers for responders still helping with a dashed line to her, and their status, distance
+  and last update. The map fits once per SOS, then stays where the person panned it. Polling runs only while the tab
+  is visible. **Copy location** ("lat,lng" + a Google Maps link), **Open in Google Maps**, **Escalate**. On 410 the
+  map clears and shows "This SOS has ended – location hidden".
+- **What ops can and can't do.** See the latest point only (there's no trail), only while the SOS is open, only for
+  responders with an AUTHORIZED, unrevoked grant who haven't left or said they can't help (a responder fix older
+  than 10 minutes is withheld); never invited, declined or idle volunteers. **Escalate** records `OPS_ESCALATED` +
+  an audit row with the note; it does **not** change `incidents.status`, because every live path (her location
+  updates, responders reading it, the circle's live link, new volunteers joining) needs `ACTIVE`. Ops can't close
+  or resolve an SOS; only her Safety PIN can.
+- **Audit.** `INCIDENT_LIST_VIEWED` / `INCIDENT_LOCATION_VIEWED` in `admin_audit_log`, at most one per person,
+  action and incident every 5 minutes; the first time each ops person opens an SOS adds an `OPS_VIEWED` incident
+  event (actor = their `users` row if they use the app, else NULL with the uid in `metadata.admin_uid`).
 
 ### Live-location page /l/&lt;token&gt; (web, extra screen)
 
@@ -1070,7 +1096,7 @@ starts exactly one worker.
 2. `start-render.sh` checks `DATABASE_URL`, `FIREBASE_PROJECT_ID` and (on Render) `GOOGLE_APPLICATION_CREDENTIALS`;
    warns if `REDIS_URL` is missing; checks the Firebase secret file is readable (exit 78 if not).
 3. `render-migrate.sh` → `alembic -x ensure_postgis=true upgrade head` (creates the PostGIS extension if needed,
-   applies migrations 0001–0019). If a migration fails, the API does not start.
+   applies migrations 0001–0020). If a migration fails, the API does not start.
 4. `uvicorn app.main:create_app --factory --workers 1`.
 5. `create_app` → `init_sentry` (if `SENTRY_DSN`) → lifespan: database engine, Firebase Admin (checks the credential
    project matches `FIREBASE_PROJECT_ID`), realtime hub, the three background loops.
@@ -1107,8 +1133,9 @@ What admins opened and decided (accountability).
 |---|---|---|---|
 | `id` | uuid | no | Unique id (UUID). |
 | `admin_uid` | text | no | Firebase uid of the admin who acted. |
-| `action` | text | no | What they did (opened a document, decided). |
+| `action` | text | no | What they did: APPLICATION_OPENED, DOCUMENT_VIEWED, APPLICATION_DECIDED; for ops (0020) INCIDENT_LIST_VIEWED, INCIDENT_LOCATION_VIEWED (each at most once per person and incident per 5 min), INCIDENT_ESCALATED. |
 | `application_id` | uuid | yes | Links to `volunteer_applications`. |
+| `incident_id` | uuid | yes | Links to `incidents` (ON DELETE SET NULL), for the ops actions (0020). |
 | `file_id` | uuid | yes | Document opened, if any. |
 | `decision` | text | yes | APPROVED / REJECTED, for decisions. |
 | `note` | text | yes | Reviewer's note. |
@@ -1254,8 +1281,8 @@ Audit trail of an SOS.
 |---|---|---|---|
 | `id` | uuid | no | Unique id (UUID). |
 | `incident_id` | uuid | no | Links to `incidents`. |
-| `event_type` | character varying | no | What happened (INCIDENT_CREATED, ACCEPTED, RESPONDER_REPORT, ...). |
-| `actor_user_id` | uuid | no | Links to `users`. |
+| `event_type` | character varying | no | What happened (INCIDENT_CREATED, ACCEPTED, RESPONDER_REPORT, OPS_VIEWED, OPS_ESCALATED, ...). |
+| `actor_user_id` | uuid | yes | Links to `users`. NULL only for an ops person with no `users` row (0020); their uid is in `metadata.admin_uid`. |
 | `created_at` | timestamp with time zone | no | When the row was created. |
 | `metadata` | jsonb | no | Extra details (JSON). |
 
@@ -1538,6 +1565,7 @@ One application per user.
 | `0017_medical_notes.py` | Medical notes stored encrypted on the server (AES-256-GCM, key MEDICAL_NOTES_KEY; see app/privacy.py). |
 | `0018_sos_request_closed.py` | Push-only inbox kind SOS_REQUEST_CLOSED: tells a volunteer their open request closed (SOS ended, or enough volunteers accepted) so the phone stops alerting. |
 | `0019_responder_history.py` | Responder history: distance (rounded to 50 m) and compass direction to the SOS frozen at invite time, the responder's outcome (LEFT / CANT_HELP) and the incident's close reason (RESOLVED / ORPHANED / OTHER). No coordinates. |
+| `0020_admin_incident_audit.py` | Live incidents for safety ops: `admin_audit_log` actions INCIDENT_LIST_VIEWED / INCIDENT_LOCATION_VIEWED / INCIDENT_ESCALATED and a nullable `incident_id`; `incident_events.actor_user_id` nullable for ops people without a `users` row. |
 
 ### 8.3 Data map
 
@@ -1604,6 +1632,9 @@ From the `getSharedPreferences(...)`, DataStore and SQLite names in `app/src/mai
   a single-use ticket bound to user, incident and role (`services/realtime.py`).
 - **Admin claim:** `/api/admin/*` requires the Firebase custom claim `admin: true` (`admin.py: admin`), set with
   `backend/scripts/set_admin_claim.py --key <service account json> --uid <uid>` (remove with `--remove`).
+- **Ops claim:** `/api/admin/incidents...` requires the custom claim `ops: true` instead (`admin_incidents.py: ops`);
+  admin alone can't see incidents and ops alone can't see volunteer applications. Grant or revoke it without
+  touching `admin`: `set_admin_claim.py --key <json> --uid <uid> --role ops` (add `--remove` to revoke).
 
 ### 9.2 Encryption
 
@@ -1641,6 +1672,7 @@ From the `getSharedPreferences(...)`, DataStore and SQLite names in `app/src/mai
 | Beta mode | Open access only when `ENVIRONMENT=beta` | `config.py` |
 | False-alarm reports | Responders can report an SOS | `routes.py: report_incident` |
 | Account deletion | Fresh sign-in (10 min) and no open SOS | `privacy.py: delete_account` |
+| /admin API (admin and ops) | 120 requests a minute per account, in process → 429 `ADMIN_RATE_LIMITED` | `admin.py: RateWindow`, `throttle` |
 
 ### 9.5 What the privacy policy must say
 
@@ -1650,7 +1682,9 @@ background report); volunteers see only a distance band until they accept; circl
 and evidence; medical notes are encrypted and shown only to an accepted responder during your SOS; retention (SOS
 location 7 days after closing, media 30 days, inbox 30 days); crash reports (Crashlytics, opt-out) and server error
 reports (Sentry, scrubbed); the processors (Google Firebase, Google Maps for the app's map tiles, Render, Neon, Cloudflare, Sentry, OpenFreeMap for the live-location web page); data
-export and deletion; that Maitri does not call 112 or send SMS itself. **Unverified:** whether `privacy.html` still
+export and deletion; that Maitri does not call 112 or send SMS itself; and, in these words (also on the app's
+Privacy & data screen, `ui/MaitriPrivacyData.kt`): "During an active SOS, Maitri's authorised safety team can see your live location and your responders' locations to help escalate. Every view is logged." (with OpenStreetMap as the
+processor for that page's map). `privacy.html` says this since 10 December 2026. **Unverified:** whether `privacy.html` still
 matches every point above (the background volunteer location and lock-screen alerts were added after it was
 written; check it).
 
@@ -1767,7 +1801,7 @@ uvicorn app.main:create_app --factory --reload
 
 | What | Command | Notes |
 |---|---|---|
-| Backend (192 tests) | `cd backend && .venv/Scripts/python.exe tests/run_isolated.py -q` | Starts an isolated PostGIS database and runs pytest |
+| Backend (207 tests) | `cd backend && .venv/Scripts/python.exe tests/run_isolated.py -q` | Starts an isolated PostGIS database and runs pytest |
 | API doc check | part of the suite (`tests/test_api_docs.py`); regenerate with `python scripts/api_docs.py` | |
 | Schema doc | part of the suite; regenerate with `UPDATE_SCHEMA_DOC=1` | `tests/test_schema_doc.py` |
 | App unit tests | `./gradlew :app:testDebugUnitTest` | JVM only |
@@ -1805,7 +1839,9 @@ re-distribute the latest release to them.
 ```sh
 cd backend
 .venv/Scripts/python.exe scripts/set_admin_claim.py --key <path to service-account.json> --uid <Firebase uid>
-# remove: add --remove
+# safety ops (Live incidents tab), leaves admin as it is:
+.venv/Scripts/python.exe scripts/set_admin_claim.py --key <path to service-account.json> --uid <Firebase uid> --role ops
+# remove either: add --remove (with the same --role)
 ```
 
 The person must sign out and in again (or wait for a token refresh) for the claim to appear in their token.
@@ -1869,7 +1905,7 @@ App Distribution, cron-job.org, Sentry Developer, GitHub (public repo, Pages). T
 | Term | Meaning |
 |---|---|
 | **API** | The server's set of web addresses the app calls. |
-| **Alembic / migration** | A versioned script that changes the database structure; run in order (0001–0019). |
+| **Alembic / migration** | A versioned script that changes the database structure; run in order (0001–0020). |
 | **Argon2** | A slow, memory-hard hashing method for passwords/PINs, so stolen hashes are hard to crack. |
 | **Baseline Profile** | A list of app code that Android compiles ahead of time on install, so start-up and scrolling are faster. |
 | **BOM** | Bill of materials: one version that pins a family of libraries. |

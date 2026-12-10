@@ -14,7 +14,7 @@ PostgreSQL 16 with PostGIS (Neon in production). The schema is built only by Ale
   (PIN tries, for lockout) and `incident_resolution_requests`.
 - **Volunteers:** `responder_locations` (where available volunteers are, for the nearby search),
   `volunteer_applications` and `volunteer_documents` (documents and the review decision), `admin_audit_log`
-  (what reviewers opened and decided).
+  (what reviewers opened and decided, and which open SOSes the safety-ops team viewed or escalated).
 - **Circle:** `trusted_contacts` (the owner's contacts), `circle_invites` / `circle_invite_attempts` /
   `circle_links` (contacts linked to a Maitri account by code), `incident_contact_alerts` (how each contact was
   alerted for an SOS), `trusted_contact_grants`, and `circle_sessions` / `circle_session_recipients` /
@@ -46,8 +46,9 @@ removes its rows, its files and its Firebase sign-in.
 | `decision` | text | yes |  |
 | `note` | text | yes |  |
 | `created_at` | timestamp with time zone | no | `now()` |
+| `incident_id` | uuid | yes |  |
 
-Indexes: `admin_audit_log_pkey` (unique); `ix_admin_audit_created`
+Indexes: `admin_audit_log_pkey` (unique); `ix_admin_audit_created`; `ix_admin_audit_incident`
 
 ### `circle_invite_attempts`
 
@@ -188,7 +189,7 @@ Indexes: `incident_contact_alerts_pkey` (unique)
 | `id` | uuid | no | `gen_random_uuid()` |
 | `incident_id` | uuid | no |  |
 | `event_type` | character varying | no |  |
-| `actor_user_id` | uuid | no |  |
+| `actor_user_id` | uuid | yes |  |
 | `created_at` | timestamp with time zone | no | `now()` |
 | `metadata` | jsonb | no | `'{}'::jsonb` |
 
