@@ -18,6 +18,8 @@ DECLARATIONS = [
     "I will use a person's location and details only to help them during that request, and never share or keep them.",
     "I will treat everyone I help with respect, whatever their gender, religion, caste, age or background.",
     "I will not ask for or accept money or favours for helping.",
+    "I understand that when I respond to an SOS, Maitri's authorised safety team may view my verification details "
+    "(my application and documents) to handle escalations and safety reviews, and that every view is logged.",
     "I understand Maitri may suspend or remove me as a volunteer if I break this declaration, and that I can "
     "withdraw at any time from the app.",
 ]

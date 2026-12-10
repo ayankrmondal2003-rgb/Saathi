@@ -154,8 +154,14 @@ async def test_workers_expiry_closure_and_retention(world):
     await batch(cleanup)
     async with sessions.begin() as db:
         assert await db.scalar(text("SELECT latest_location IS NULL AND evaluated_center IS NULL FROM incidents"))
-        assert not await db.scalar(text("SELECT count(*) FROM incident_invitations WHERE id=:id"), {"id": invite})
+        # Volunteer requests of an ended SOS stay for the safety team's 30-day review (INCIDENT_RETENTION_DAYS)...
+        assert await db.scalar(text("SELECT count(*) FROM incident_invitations WHERE id=:id"), {"id": invite})
         assert not await db.scalar(text("SELECT count(*) FROM incident_invitations WHERE status='PENDING'"))
+        await db.execute(text("UPDATE incidents SET ended_at=now()-interval '31 days'"))
+    await batch(cleanup)
+    async with sessions.begin() as db:
+        # ...and go once it ended more than 30 days ago.
+        assert not await db.scalar(text("SELECT count(*) FROM incident_invitations WHERE id=:id"), {"id": invite})
         assert not await db.scalar(text("SELECT count(*) FROM incident_responders"))
 
 
@@ -187,7 +193,8 @@ async def test_availability_throttle_and_expired_grant(world):
     async with sessions.begin() as db:
         await cleanup(db,settings)
         assert await db.scalar(text("SELECT count(*) FROM incident_responders")) == 0
-        assert await db.scalar(text("SELECT count(*) FROM incident_events")) == 0
+        # An open SOS keeps its whole timeline (the safety team's view); AUDIT_DAYS applies only after it ends.
+        assert await db.scalar(text("SELECT count(*) FROM incident_events")) == 4
         assert await db.scalar(text("SELECT count(*) FROM incidents WHERE latest_location IS NOT NULL")) == 1
         assert await db.scalar(text("SELECT count(*) FROM incident_invitations")) == 1
 

@@ -8,7 +8,7 @@ from app.config import load_settings
 
 async def cleanup(db, settings, batch=250):
     params = dict(batch=batch, hours=settings.closed_location_hours, history=settings.responder_history_days,
-                  grants=settings.expired_grant_days, audits=settings.audit_days)
+                  grants=settings.expired_grant_days, audits=settings.audit_days, retention=settings.incident_retention_days)
     queries = [
         """UPDATE incidents SET latest_location=NULL,evaluated_center=NULL,location_recorded_at=NULL,
            location_received_at=NULL,location_accuracy_meters=NULL,location_is_mock=NULL
@@ -30,6 +30,7 @@ async def cleanup(db, settings, batch=250):
         """DELETE FROM incident_invitations WHERE id IN (SELECT v.id FROM incident_invitations v JOIN incidents i
            ON i.id=v.incident_id WHERE i.status='CLOSED'
            AND v.invited_at<now()-make_interval(days => :history)
+           AND i.ended_at<now()-make_interval(days => :retention)
            ORDER BY v.invited_at LIMIT :batch FOR UPDATE OF v SKIP LOCKED)""",
         """DELETE FROM incident_resolution_attempts WHERE id IN (
            SELECT a.id FROM incident_resolution_attempts a JOIN incidents i ON i.id=a.incident_id
@@ -39,8 +40,20 @@ async def cleanup(db, settings, batch=250):
            SELECT r.id FROM incident_resolution_requests r JOIN incidents i ON i.id=r.incident_id
            WHERE i.status='CLOSED' AND r.requested_at<now()-make_interval(days => :audits)
            ORDER BY r.requested_at LIMIT :batch FOR UPDATE OF r SKIP LOCKED)""",
-        """DELETE FROM incident_events WHERE id IN (SELECT id FROM incident_events WHERE
-           created_at<now()-make_interval(days => :audits) ORDER BY created_at LIMIT :batch FOR UPDATE SKIP LOCKED)"""]
+        # An SOS's timeline stays while it is open and for INCIDENT_RETENTION_DAYS after it ends (ops review).
+        """DELETE FROM incident_events WHERE id IN (SELECT e.id FROM incident_events e WHERE
+           e.created_at<now()-make_interval(days => :audits)
+           AND NOT EXISTS (SELECT 1 FROM incidents i WHERE i.id=e.incident_id
+               AND (i.status<>'CLOSED' OR i.ended_at>=now()-make_interval(days => :retention)))
+           ORDER BY e.created_at LIMIT :batch FOR UPDATE OF e SKIP LOCKED)""",
+        # Ended-SOS details for the safety team: last known points and police-report records, INCIDENT_RETENTION_DAYS
+        # after the SOS closed. Nothing else deletes them earlier (incidents.latest_location goes after 7 days).
+        """DELETE FROM incident_location_snapshots WHERE id IN (SELECT s.id FROM incident_location_snapshots s
+           JOIN incidents i ON i.id=s.incident_id WHERE i.status='CLOSED'
+           AND i.ended_at<now()-make_interval(days => :retention) LIMIT :batch FOR UPDATE OF s SKIP LOCKED)""",
+        """DELETE FROM police_reports WHERE id IN (SELECT p.id FROM police_reports p
+           JOIN incidents i ON i.id=p.incident_id WHERE i.status='CLOSED'
+           AND i.ended_at<now()-make_interval(days => :retention) LIMIT :batch FOR UPDATE OF p SKIP LOCKED)"""]
     for query in queries:
         await db.execute(text(query), params)
 

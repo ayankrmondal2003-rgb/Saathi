@@ -48,6 +48,10 @@ async def update_fix(db, row, fix, settings):
         latest_location=point(fix.latitude, fix.longitude), location_accuracy_meters=fix.accuracy_meters,
         location_is_mock=fix.is_mock, location_recorded_at=fix.recorded_at, location_received_at=func.now()))
     await evaluate(db, row.id, settings)
+    from app import police
+    from app.services import snapshots
+    await snapshots.periodic(db, row.id)
+    await police.refresh_nearest(db, row.id)
     return True
 
 
@@ -62,8 +66,8 @@ def conflict(code, message, incident_id=None):
 def request_digests(body):
     """Stable hash of the request without the GPS fix, so a retry carrying a newer fix is the same request.
     The second value is the pre-release hash of the full body, still accepted for incidents created before."""
-    stable = hashlib.sha256(body.model_dump_json(exclude={"location"}).encode()).hexdigest()
-    legacy = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    stable = hashlib.sha256(body.model_dump_json(exclude={"location", "client_build"}).encode()).hexdigest()
+    legacy = hashlib.sha256(body.model_dump_json(exclude={"client_build"}).encode()).hexdigest()
     return stable, legacy
 
 
@@ -107,7 +111,12 @@ async def create(db, user, body, key, settings):
     result = (await db.execute(incidents.insert().values(victim_user_id=user.id, idempotency_key=key,
         request_hash=digest, radius_meters=settings.radius_meters, is_test=body.is_test).returning(incidents))).mappings().one()
     await audit(db, result.id, user.id, "TEST_INCIDENT_CREATED" if body.is_test else "INCIDENT_CREATED")
+    # The user's own police-report switch and the app build, as they were when the SOS started (police.py).
+    await db.execute(text("UPDATE incidents SET police_report_opt_in = :opt_in, client_build = :build WHERE id = :id"),
+                     {"id": result.id, "opt_in": bool(user.police_report_opt_in), "build": body.client_build})
     await apply_creation_fix(db, result, body.location, settings)
+    from app import police
+    await police.on_sos_start(db, result.id, settings)
     return result
 
 
@@ -148,6 +157,9 @@ async def tell_accepted_responders(db, incident_id):
 
 async def revoke_incident_access(db, incident_id, now):
     """Side effects shared by every way an incident closes: pending alerts stop and nobody keeps access."""
+    # Last known points for the safety team's ended-incident view, taken while responders still have access.
+    from app.services import snapshots
+    await snapshots.capture_close(db, incident_id)
     await close_requests(db, incident_id, "ENDED")
     await tell_accepted_responders(db, incident_id)
     await db.execute(text("UPDATE notification_outbox SET delivery_status='CANCELLED' WHERE incident_id=:id "

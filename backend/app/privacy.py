@@ -94,6 +94,8 @@ EXPORT_QUERIES = {
     "trips_and_check_ins": "SELECT kind, created_at, expires_at, due_at, stopped_at, missed_at FROM circle_sessions WHERE owner_id=:id",
     "volunteer_application": "SELECT status, intent, consent_declared, submitted_at, reviewed_at, reviewer_notes FROM volunteer_applications WHERE user_id=:id",
     "responder_activity": "SELECT incident_id, assistance_status, accepted_at FROM incident_responders WHERE responder_user_id=:id",
+    # Last known points kept for the safety team after an SOS (yours as the person in need or as a responder).
+    "sos_location_snapshots": "SELECT incident_id, subject, reason, ST_Y(location::geometry) AS latitude, ST_X(location::geometry) AS longitude, accuracy_m, recorded_at, captured_at FROM incident_location_snapshots WHERE user_id=:id ORDER BY captured_at",
     "stored_files": "SELECT kind, doc_type, mime_type, size_bytes, created_at FROM stored_files WHERE owner_user_id=:id",
     "notifications": "SELECT kind, title, body, created_at, read_at FROM inbox_items WHERE user_id=:id ORDER BY created_at",
     "devices": "SELECT platform, created_at, last_seen_at FROM devices WHERE user_id=:id",

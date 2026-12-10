@@ -434,6 +434,9 @@ fun MaitriActiveSos(
             updated -> tr("Updates connected · {0}", timerString)
             else -> tr("Awaiting server update · {0}", timerString)
         }, if (connecting) p.accent else p.secondary)
+        // Only for users whose own police-report switch is on (Profile & settings). Reporting is off during the beta.
+        if (remember(uid) { `in`.maitri.app.data.PoliceReportPreference.get(context, uid) })
+            BoardLabel(66, 737, 280, tr("Police report: off during beta"), p.secondary, size = 11)
     }
 
     // Safety PIN Resolution Modal

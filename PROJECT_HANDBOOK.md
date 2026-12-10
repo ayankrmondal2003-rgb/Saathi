@@ -15,7 +15,7 @@ provider's current price or limit). They are marked **Unverified** and should be
 environment variable or file that holds each one instead.
 
 **Snapshot.** Written against `master` at commit `03faae9` (app version **0.9.4-beta.5**, versionCode 904,
-`app/build.gradle.kts: defaultConfig`), backend migrations up to `0020`.
+`app/build.gradle.kts: defaultConfig`), backend migrations up to `0021`.
 
 ## Contents
 
@@ -228,7 +228,7 @@ Android levels: `minSdk = 26` (Android 8.0), `targetSdk = 37`, `compileSdk = 37`
 | SQLAlchemy (asyncio) | ≥2.0.38,<2.1 | Database access (Core + raw SQL) | `backend/app/database/v1.py`, routes |
 | asyncpg | ≥0.30,<1 | PostgreSQL driver | `backend/app/database/engine.py` |
 | GeoAlchemy2 | ≥0.17,<1 | PostGIS geography columns | `backend/app/database/v1.py` |
-| Alembic | ≥1.14,<2 | Database migrations (0001–0020), run on every deploy | `backend/alembic/`, `backend/render-migrate.sh` |
+| Alembic | ≥1.14,<2 | Database migrations (0001–0021), run on every deploy | `backend/alembic/`, `backend/render-migrate.sh` |
 | Pydantic + pydantic-settings | ≥2.10 / ≥2.7 | Request models; settings from environment variables | `backend/app/schemas.py`, `backend/app/config.py` |
 | firebase-admin | ≥6.6,<8 | Verifies ID tokens, sends FCM, deletes Firebase users | `backend/app/core.py`, `services/outbox_worker.py`, `privacy.py` |
 | argon2-cffi | ≥23.1 | Hashes Safety PINs | `backend/app/services/safety_pin.py` |
@@ -377,6 +377,9 @@ Screen numbers 01–14 are the design boards in `design-reference/` (`maitri · 
 ### 08 SOS is active
 
 - **Purpose.** What's happening during your SOS. File: `ui/MaitriActiveSos.kt`; route `Active`.
+- **Police line.** Only for users whose own police-report switch is on: "Police report: off during beta" under the
+  status line. The app sends its build type with every SOS (`client_build`: debug / beta / release,
+  `network/BackendApi.kt: clientBuild`); the server never reports beta or debug SOSes.
 - **Shown:** map with your position and accepted responders (`ui/MaitriMap.kt`), "Location shared · ±N m",
   responders with approximate distance (`GET /api/incidents/{id}/snapshot` → `routes.py: snapshot`, reads `incidents`,
   `incident_invitations`, `incident_responders`, `responder_locations`), and "Circle notified" per contact
@@ -476,6 +479,8 @@ Screen numbers 01–14 are the design boards in `design-reference/` (`maitri · 
 ### 04 Volunteer verification
 
 - **Purpose.** Apply to be a volunteer. File: `ui/MaitriVolunteer.kt`; server `volunteer.py`, `files.py`.
+- **Safety team.** Under the consent box: "When you respond to an SOS, Maitri's safety team may view your verification
+  details." The declaration template (`tools/make_declaration_pdf.py`) says the same.
 
 | Control | Step by step |
 |---|---|
@@ -523,7 +528,10 @@ Screen numbers 01–14 are the design boards in `design-reference/` (`maitri · 
 - **File.** `ui/MaitriSettings.kt` (drawn on the design board with native text), `ui/SettingsLayout.kt`.
 - **Rows.** Your profile → 14; Permissions → 12; Test vibrations → 11; **Keep vibrating for SOS requests** (on the
   phone only, `notification/SosRequestAlerts.kt: keepVibrating`; link "Ring during Do Not Disturb" opens the
-  channel settings); Safety PINs → 13; Language → 10; Themes (dialog: System / Light / Dark, saved on the phone,
+  channel settings); Responder history (volunteers); **Report SOS to nearest police station** (the user's own switch,
+  default off, saved to the server as `users.police_report_opt_in` with `PATCH /api/users/me` and cached per account
+  in `data/PoliceReportPreference.kt`; turning it on asks first in a sheet, turning it off doesn't; a note under it
+  says "Not active during beta – no reports are sent yet"); Safety PINs → 13; Language → 10; Themes (dialog: System / Light / Dark, saved on the phone,
   `ui/theme/Theme.kt: ThemeController`); Notifications (Android settings); Privacy & data; Help & support (dialog:
   Beta info, Email support); **Sign out** (`AuthViewModel.logout`, clears the startup cache).
 - **Server.** `GET /api/volunteer/status` for the green check next to "Your profile" when approved.
@@ -639,6 +647,28 @@ Screen numbers 01–14 are the design boards in `design-reference/` (`maitri · 
 - **Audit.** `INCIDENT_LIST_VIEWED` / `INCIDENT_LOCATION_VIEWED` in `admin_audit_log`, at most one per person,
   action and incident every 5 minutes; the first time each ops person opens an SOS adds an `OPS_VIEWED` incident
   event (actor = their `users` row if they use the app, else NULL with the uid in `metadata.admin_uid`).
+- **Navigation.** A floating rounded rail on wide screens (the app's bottom bar turned sideways, no divider line) and
+  the app's bottom bar on phones: Volunteer review (admin), Live incidents (ops), Police stations (admin or ops).
+- **SOS details** (`GET /api/admin/incidents/{id}/detail`, ops only), for an open SOS and for 30 days after one ends
+  (`INCIDENT_RETENTION_DAYS`; then 410 `INCIDENT_EXPIRED`). "Include ended" takes a range (24 h / 7 days / 30 days)
+  and ended SOSes open in the same panel. It shows: the **nearest police station** (name, distance, phone, a Call
+  button, Copy SOS details, "Unverified (OSM)" for unchecked OpenStreetMap entries) with the **police report** status
+  (for example "Police report skipped: TEST_SOS") and whether her switch was on at SOS start; a **summary** (her name,
+  phone, email, start/end, duration, how it ended, practice or real, radius, invited / accepted / declined, time to the
+  first accept, app build); the **timeline** of every incident event; and the **responders' verification**: for each
+  volunteer who accepted, their application (status, applied, approved and by which admin uid), phone, email, city,
+  the five documents (5-minute links via `admin.py: signed_document`, only on a click, each logged as
+  `RESPONDER_DOCUMENT_VIEWED` with the incident and file) and their profile photo (on a click, sent as a `data:` URL).
+  For an ended SOS the map shows "Last known locations at end of SOS": her last point (pink), each responder's (teal)
+  and the faint 60 s trail, from `incident_location_snapshots`. Views are logged as `INCIDENT_DETAIL_VIEWED` /
+  `INCIDENT_HISTORY_VIEWED` (once per 5 minutes per person and SOS). The live map itself still stops at the end (410).
+- **Police stations** (`backend/app/police.py`, admin or ops): the directory used for the nearest-station lookup.
+  List, add, edit, mark verified, deactivate, with a small map to set the point. Every change is audited
+  (`POLICE_STATION_ADDED` / `_UPDATED` / `_VERIFIED` / `_DEACTIVATED`, with `police_station_id`). Mark a station
+  verified only after confirming its phone number with the station. OpenStreetMap entries come from
+  `backend/scripts/import_police_osm.py` (run by hand, never at runtime; one Overpass request per run; imports as
+  `source=OSM`, `verified=false`; re-runs never touch verified or hand-edited rows). OSM had only 5 stations, with no
+  phone numbers, in the default Purba Medinipur box on 10 December 2026, so most entries need adding by hand.
 
 ### Live-location page /l/&lt;token&gt; (web, extra screen)
 
@@ -1105,7 +1135,7 @@ starts exactly one worker.
 2. `start-render.sh` checks `DATABASE_URL`, `FIREBASE_PROJECT_ID` and (on Render) `GOOGLE_APPLICATION_CREDENTIALS`;
    warns if `REDIS_URL` is missing; checks the Firebase secret file is readable (exit 78 if not).
 3. `render-migrate.sh` → `alembic -x ensure_postgis=true upgrade head` (creates the PostGIS extension if needed,
-   applies migrations 0001–0020). If a migration fails, the API does not start.
+   applies migrations 0001–0021). If a migration fails, the API does not start.
 4. `uvicorn app.main:create_app --factory --workers 1`.
 5. `create_app` → `init_sentry` (if `SENTRY_DSN`) → lifespan: database engine, Firebase Admin (checks the credential
    project matches `FIREBASE_PROJECT_ID`), realtime hub, the three background loops.
@@ -1574,6 +1604,7 @@ One application per user.
 | `0017_medical_notes.py` | Medical notes stored encrypted on the server (AES-256-GCM, key MEDICAL_NOTES_KEY; see app/privacy.py). |
 | `0018_sos_request_closed.py` | Push-only inbox kind SOS_REQUEST_CLOSED: tells a volunteer their open request closed (SOS ended, or enough volunteers accepted) so the phone stops alerting. |
 | `0019_responder_history.py` | Responder history: distance (rounded to 50 m) and compass direction to the SOS frozen at invite time, the responder's outcome (LEFT / CANT_HELP) and the incident's close reason (RESOLVED / ORPHANED / OTHER). No coordinates. |
+| `0021_police_and_incident_history.py` | `police_stations` (GIST index), `users.police_report_opt_in`, the nearest station / user switch / app build on `incidents`, `police_reports`, `incident_location_snapshots`, and the new admin audit actions with `police_station_id`. Cascades on incident and user deletion. |
 | `0020_admin_incident_audit.py` | Live incidents for safety ops: `admin_audit_log` actions INCIDENT_LIST_VIEWED / INCIDENT_LOCATION_VIEWED / INCIDENT_ESCALATED and a nullable `incident_id`; `incident_events.actor_user_id` nullable for ops people without a `users` row. |
 
 ### 8.3 Data map
@@ -1595,7 +1626,10 @@ One application per user.
 | Inbox / notifications | `inbox_items` | As above | The recipient | **30 days** (`inbox.py: cleanup`) | Automatic |
 | Safety PINs | `safety_credentials` | **Argon2 hash** (never the PIN) | Nobody can read it | Until changed or the account is deleted | — |
 | Admin actions | `admin_audit_log` | As above | Admins (database) | Kept indefinitely: no retention query covers it (`maintenance.py`) | Manual only |
-| SOS audit trail | `incident_events` | As above | Owner/server | **30 days** (`AUDIT_DAYS`, `maintenance.py: cleanup`) | Automatic |
+| SOS audit trail | `incident_events` | As above | Owner/server; the safety team | **30 days** (`AUDIT_DAYS`), but never while the SOS is open or in the 30 days after it ends (`INCIDENT_RETENTION_DAYS`) (`maintenance.py: cleanup`) | Automatic |
+| Last known SOS locations | `incident_location_snapshots` (her point every 60 s, max 120, and at the end; each accepted responder's on accept and at the end) | As above | The safety team (ops) | **30 days after the SOS ends** (`INCIDENT_RETENTION_DAYS`, `maintenance.py: cleanup`) | Automatic; account deletion |
+| Police-report records | `police_reports` (status, reason, message preview) | As above | The safety team (ops) | 30 days after the SOS ends | Automatic |
+| Police station directory | `police_stations` (public station data) | As above | Admins and the safety team | Until deactivated | Manual |
 | Settings (theme, language, vibration, keep-vibrating, crash reports) | Phone only (SharedPreferences) | No | The phone | Until changed or the app is uninstalled | Uninstall / clear data |
 | Startup cache | Phone DataStore `startup_cache` | No | The phone | Replaced on refresh; cleared on sign-out | Sign-out (`SafetyViewModel.bind`) |
 | Crash reports | Firebase Crashlytics | Google-managed | The developers | Firebase's retention (**Unverified**) | Turn off in Privacy & data (deletes unsent reports) |
@@ -1642,7 +1676,8 @@ From the `getSharedPreferences(...)`, DataStore and SQLite names in `app/src/mai
 - **Admin claim:** `/api/admin/*` requires the Firebase custom claim `admin: true` (`admin.py: admin`), set with
   `backend/scripts/set_admin_claim.py --key <service account json> --uid <uid>` (remove with `--remove`).
 - **Ops claim:** `/api/admin/incidents...` requires the custom claim `ops: true` instead (`admin_incidents.py: ops`);
-  admin alone can't see incidents and ops alone can't see volunteer applications. Grant or revoke it without
+  admin alone can't see incidents and ops alone can't see volunteer applications. The police-station directory
+  (`/api/admin/police-stations`) takes either claim (`admin.py: staff`). Grant or revoke it without
   touching `admin`: `set_admin_claim.py --key <json> --uid <uid> --role ops` (add `--remove` to revoke).
 
 ### 9.2 Encryption
@@ -1692,8 +1727,11 @@ and evidence; medical notes are encrypted and shown only to an accepted responde
 location 7 days after closing, media 30 days, inbox 30 days); crash reports (Crashlytics, opt-out) and server error
 reports (Sentry, scrubbed); the processors (Google Firebase, Google Maps for the app's map tiles, Render, Neon, Cloudflare, Sentry, OpenFreeMap for the live-location web page); data
 export and deletion; that Maitri does not call 112 or send SMS itself; and, in these words (also on the app's
-Privacy & data screen, `ui/MaitriPrivacyData.kt`): "During an active SOS, Maitri's authorised safety team can see your live location and your responders' locations to help escalate. Every view is logged." (with OpenStreetMap as the
-processor for that page's map). `privacy.html` says this since 10 December 2026. **Unverified:** whether `privacy.html` still
+Privacy & data screen, `ui/MaitriPrivacyData.kt`): "During and for 30 days after an SOS, Maitri's authorised safety team can see the SOS details and the last known locations of you and your responders, to handle escalations and safety reviews. Accepted responders' verification details are visible to the safety team. Every view is logged." (with OpenStreetMap as the
+processor for that page's map); that last known locations are kept 30 days after an SOS; that the nearest police
+station is looked up for every SOS and that automatic police reports are off and would need the user's own switch;
+and (volunteer sign-up screen and declaration, `tools/make_declaration_pdf.py`) that a volunteer's verification
+details may be viewed by the safety team when they respond to an SOS. `privacy.html` says this since 10 December 2026. **Unverified:** whether `privacy.html` still
 matches every point above (the background volunteer location and lock-screen alerts were added after it was
 written; check it).
 
@@ -1738,6 +1776,10 @@ All are read by `backend/app/config.py: Settings` (names are case-insensitive; `
 | `MOVEMENT_THRESHOLD_METERS` | no | `30` | Movement that triggers a new search |
 | `REEVALUATION_SECONDS` | no | `30` | Background search interval |
 | `ORPHANED_INCIDENT_HOURS` | no | `12` | Auto-close an SOS with no activity this long |
+| `INCIDENT_RETENTION_DAYS` | no | `30` (max 30) | Ended-SOS details and last known locations kept for the safety team |
+| `POLICE_REPORTING_ENABLED` | no | `false` | Global switch for automatic police reports. **Leave off**: needs police approval and DLT registration first, and even when on a report also needs a real SOS from a release build, the user's own switch on, a verified station with a phone, and the SOS still active after the grace period (`police.py`). Only a no-op sender exists |
+| `POLICE_REPORT_CHANNEL` | no | `none` | `none` or `sms`; both use the no-op sender until a provider is added |
+| `POLICE_REPORT_GRACE_SECONDS` | no | `60` | How long an SOS must stay active before a report may be sent |
 | `CLOSED_LOCATION_HOURS` | no | `168` | Erase SOS location this long after closing |
 | `SOS_MEDIA_DAYS` | no | `30` | Delete SOS photos/voice after this many days |
 | `RESPONDER_HISTORY_DAYS` | no | `30` (max 30) | Responder history, and how long volunteer requests of a closed SOS are kept. The privacy policy promises SOS records for 30 days, so a longer value needs a policy change first; the setting refuses more than 30. Replaces `EXPIRED_INVITATION_DAYS`. |
@@ -1815,7 +1857,7 @@ uvicorn app.main:create_app --factory --reload
 
 | What | Command | Notes |
 |---|---|---|
-| Backend (207 tests) | `cd backend && .venv/Scripts/python.exe tests/run_isolated.py -q` | Starts an isolated PostGIS database and runs pytest |
+| Backend (235 tests) | `cd backend && .venv/Scripts/python.exe tests/run_isolated.py -q` | Starts an isolated PostGIS database and runs pytest |
 | API doc check | part of the suite (`tests/test_api_docs.py`); regenerate with `python scripts/api_docs.py` | |
 | Schema doc | part of the suite; regenerate with `UPDATE_SCHEMA_DOC=1` | `tests/test_schema_doc.py` |
 | App unit tests | `./gradlew :app:testDebugUnitTest` | JVM only |
@@ -1921,7 +1963,7 @@ App Distribution, cron-job.org, Sentry Developer, GitHub (public repo, Pages). T
 | Term | Meaning |
 |---|---|
 | **API** | The server's set of web addresses the app calls. |
-| **Alembic / migration** | A versioned script that changes the database structure; run in order (0001–0020). |
+| **Alembic / migration** | A versioned script that changes the database structure; run in order (0001–0021). |
 | **Argon2** | A slow, memory-hard hashing method for passwords/PINs, so stolen hashes are hard to crack. |
 | **Baseline Profile** | A list of app code that Android compiles ahead of time on install, so start-up and scrolling are faster. |
 | **BOM** | Bill of materials: one version that pins a family of libraries. |

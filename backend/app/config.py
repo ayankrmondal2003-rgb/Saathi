@@ -67,6 +67,16 @@ class Settings(BaseSettings):
     responder_history_days: int = Field(30, ge=1, le=30)
     expired_grant_days: int = Field(7, ge=1)
     audit_days: int = Field(30, ge=1)
+    # Ended SOSes stay visible to the safety-ops team (details, last known locations, the 60 s trail, the timeline)
+    # for this many days after closing, then the snapshots and police-report rows are deleted (maintenance.py). Other
+    # cleanup never removes an ended SOS's events or volunteer requests earlier. Capped at 30: the privacy policy says 30.
+    incident_retention_days: int = Field(30, ge=1, le=30)
+    # Automatic report to the nearest verified police station. OFF until police approval and DLT registration; even
+    # when on, a report needs every condition in police.py: a real SOS from a release build, the user's own switch on,
+    # a verified station with a phone, and the SOS still active after the grace period. Only a no-op sender exists.
+    police_reporting_enabled: bool = False
+    police_report_channel: Literal["none", "sms"] = "none"
+    police_report_grace_seconds: int = Field(60, ge=30, le=600)
     # ACTIVE incidents with no fix and no responder activity for this long are closed (orphaned sessions).
     orphaned_incident_hours: int = Field(12, ge=1, le=168)
     # Background loops touch the database only while the API had a request in the last db_idle_seconds,

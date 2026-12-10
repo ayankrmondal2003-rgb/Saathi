@@ -53,7 +53,7 @@ The endpoint table below is generated from the server code by `backend/scripts/a
 ## Endpoints
 
 Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (token with the admin claim),
-**ops** (token with the ops claim).
+**ops** (token with the ops claim), **admin or ops** (either claim).
 """
 
 
@@ -146,6 +146,8 @@ def access(route):
     walk(route.dependant, root=True)
     if "ops" in names:
         return "ops"
+    if "staff" in names:
+        return "admin or ops"
     if any("admin" in n for n in names):
         return "admin"
     if names & {"account", "identity", "current_user", "verified_identity"}:

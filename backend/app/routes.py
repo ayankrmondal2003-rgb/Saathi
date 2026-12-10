@@ -63,6 +63,8 @@ async def profile(body: ProfileEdit, request: Request, user=Depends(account), db
 @router.patch("/users/me", response_model=Profile)
 async def profile_details(body: ProfileDetailsEdit, user=Depends(account), db=Depends(database)):
     changes = body.model_dump(exclude_unset=True)
+    # The switches are NOT NULL: an explicit null leaves them as they are.
+    changes = {k: v for k, v in changes.items() if not (k in ("share_phone_in_sos", "police_report_opt_in") and v is None)}
     if not changes:
         return {field: user[field] for field in Profile.model_fields}
     result = (await db.execute(update(users).where(users.c.id == user.id).values(
@@ -320,6 +322,8 @@ async def respond(invitation_id: UUID, body: Decision, request: Request, user=De
             raise HTTPException(403, "Fresh matching responder location within the active radius required")
         await db.execute(responders.insert().values(incident_id=incident_id, responder_user_id=user.id,
             access_expires_at=now + timedelta(hours=2), assistance_status="ACCEPTED"))
+        from app.services import snapshots
+        await snapshots.responder_accept(db, incident_id, user.id)
         await get_hub(request).broadcast(incident_id, "RESPONDER_JOINED", {
             "responder_id": "resp-" + user.id.hex[:8],
             "status": "ACCEPTED",

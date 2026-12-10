@@ -214,6 +214,11 @@ async def test_history_follows_retention_and_rejects_bad_input(world):
         await db.execute(text("UPDATE incident_invitations SET invited_at = now() - interval '31 days'"))
     assert (await history(call, "helper"))["items"] == []
     async with sessions.begin() as db:
+        # Deleted once the SOS also ended more than INCIDENT_RETENTION_DAYS ago (the safety team's review window).
+        await cleanup(db, settings)
+        assert await db.scalar(text("SELECT count(*) FROM incident_invitations")) == 1
+        await db.execute(text("UPDATE incidents SET ended_at = now() - interval '31 days'"))
+    async with sessions.begin() as db:
         await cleanup(db, settings)
         assert await db.scalar(text("SELECT count(*) FROM incident_invitations")) == 0
 

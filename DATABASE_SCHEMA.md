@@ -47,6 +47,7 @@ removes its rows, its files and its Firebase sign-in.
 | `note` | text | yes |  |
 | `created_at` | timestamp with time zone | no | `now()` |
 | `incident_id` | uuid | yes |  |
+| `police_station_id` | uuid | yes |  |
 
 Indexes: `admin_audit_log_pkey` (unique); `ix_admin_audit_created`; `ix_admin_audit_incident`
 
@@ -213,6 +214,22 @@ Indexes: `incident_events_pkey` (unique); `ix_incident_events_incident_id`
 
 Indexes: `incident_invitations_incident_id_recipient_user_id_key` (unique); `incident_invitations_pkey` (unique); `ix_incident_invitations_recipient_user_id`; `ix_invitations_history`
 
+### `incident_location_snapshots`
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| `id` | uuid | no | `gen_random_uuid()` |
+| `incident_id` | uuid | no |  |
+| `subject` | character varying | no |  |
+| `user_id` | uuid | no |  |
+| `location` | geography | no |  |
+| `accuracy_m` | double precision | yes |  |
+| `recorded_at` | timestamp with time zone | yes |  |
+| `captured_at` | timestamp with time zone | no | `now()` |
+| `reason` | character varying | no |  |
+
+Indexes: `incident_location_snapshots_pkey` (unique); `ix_location_snapshots_incident`
+
 ### `incident_resolution_attempts`
 
 | Column | Type | Null | Default |
@@ -279,6 +296,11 @@ Indexes: `incident_responders_incident_id_responder_user_id_key` (unique); `inci
 | `close_reason` | character varying | yes |  |
 | `evaluated_at` | timestamp with time zone | yes |  |
 | `evaluated_center` | geography | yes |  |
+| `nearest_police_station_id` | uuid | yes |  |
+| `nearest_police_distance_m` | integer | yes |  |
+| `nearest_police_from` | geography | yes |  |
+| `police_report_opt_in` | boolean | yes |  |
+| `client_build` | character varying | yes |  |
 
 Indexes: `incidents_pkey` (unique); `incidents_victim_user_id_idempotency_key_key` (unique); `ix_due_incident`; `ix_incidents_owner_started`; `ix_open_center` (GiST); `uq_open_incident_owner` (unique)
 
@@ -302,6 +324,41 @@ Indexes: `incidents_pkey` (unique); `incidents_victim_user_id_idempotency_key_ke
 | `contact_id` | uuid | yes |  |
 
 Indexes: `ix_outbox_due`; `ix_outbox_pending`; `notification_outbox_invitation_id_key` (unique); `notification_outbox_pkey` (unique)
+
+### `police_reports`
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| `id` | uuid | no | `gen_random_uuid()` |
+| `incident_id` | uuid | no |  |
+| `station_id` | uuid | yes |  |
+| `status` | character varying | no |  |
+| `reason` | character varying | yes |  |
+| `message_preview` | text | yes |  |
+| `created_at` | timestamp with time zone | no | `now()` |
+| `updated_at` | timestamp with time zone | no | `now()` |
+
+Indexes: `police_reports_incident_id_key` (unique); `police_reports_pkey` (unique)
+
+### `police_stations`
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| `id` | uuid | no | `gen_random_uuid()` |
+| `name` | character varying | no |  |
+| `address` | character varying | yes |  |
+| `phone` | character varying | yes |  |
+| `alt_phone` | character varying | yes |  |
+| `location` | geography | no |  |
+| `district` | character varying | yes |  |
+| `source` | character varying | no | `'ADMIN'::character varying` |
+| `osm_id` | character varying | yes |  |
+| `verified` | boolean | no | `false` |
+| `active` | boolean | no | `true` |
+| `created_at` | timestamp with time zone | no | `now()` |
+| `updated_at` | timestamp with time zone | no | `now()` |
+
+Indexes: `ix_police_stations_location` (GiST); `police_stations_osm_id_key` (unique); `police_stations_pkey` (unique)
 
 ### `responder_locations`
 
@@ -406,6 +463,7 @@ Indexes: `ix_trusted_contacts_owner`; `trusted_contacts_pkey` (unique); `uq_owne
 | `phone_number` | character varying | yes |  |
 | `city` | character varying | yes |  |
 | `share_phone_in_sos` | boolean | no | `false` |
+| `police_report_opt_in` | boolean | no | `false` |
 | `created_at` | timestamp with time zone | no | `now()` |
 | `updated_at` | timestamp with time zone | no | `now()` |
 | `photo_file_id` | uuid | yes |  |

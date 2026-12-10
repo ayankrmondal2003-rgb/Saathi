@@ -65,7 +65,8 @@ def test_incidents_hashed_before_this_release_still_replay(maitri_env):
     client, sessions, _, _ = maitri_env
     key = str(uuid4())
     incident = create(client, key).json()["id"]
-    legacy = hashlib.sha256(CreateIncident(is_test=True).model_dump_json().encode()).hexdigest()
+    # Hashes from before this release covered the whole body as it was then, without the later client_build field.
+    legacy = hashlib.sha256(CreateIncident(is_test=True).model_dump_json(exclude={"client_build"}).encode()).hexdigest()
     sql(client, sessions, "UPDATE incidents SET request_hash=:h WHERE id=:id", h=legacy, id=incident)
     assert create(client, key).json()["id"] == incident
 
