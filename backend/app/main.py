@@ -30,6 +30,7 @@ from app.police import router as police_router, evaluate_due as police_due, send
 from app.responder_history import router as history_router
 from app.privacy import router as privacy_router, purge_sos_media
 from app.maintenance import cleanup as retention_cleanup
+from app.route_insights import router as route_insights_router
 from app.services.outbox_worker import default_firebase_sender
 from app.services.realtime import hub
 
@@ -153,7 +154,8 @@ def create_app(settings=None, *, initialize_firebase=True):
         }:
             logging.getLogger("surakshanet").warning("Request failed %s %s %d",
                                                        request.method, route, response.status_code)
-        if request.url.path.startswith("/api/"):
+        # API answers aren't cached unless an endpoint says so (route-insights safe places: public OSM data).
+        if request.url.path.startswith("/api/") and "Cache-Control" not in response.headers:
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -169,6 +171,7 @@ def create_app(settings=None, *, initialize_firebase=True):
     app.include_router(police_router)
     app.include_router(history_router)
     app.include_router(privacy_router)
+    app.include_router(route_insights_router)
     app.include_router(ws_router)
 
     @app.get("/health")

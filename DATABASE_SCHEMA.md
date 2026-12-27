@@ -23,11 +23,14 @@ PostgreSQL 16 with PostGIS (Neon in production). The schema is built only by Ale
   (volunteer SOS requests waiting to be pushed).
 - **Files:** `stored_files` (metadata for files in private R2 storage: volunteer documents, SOS photos and voice
   notes, profile photos).
+- **Plan my route:** `safe_places` (hospitals and 24-hour pharmacies from OpenStreetMap; police stations stay in
+  `police_stations`, and the `safe_places_all` view joins both), `regions` (where past-report data could one day be
+  scored; none yet) and `route_insights_usage` (route-planning counts per account and day; no places or routes).
 
 ## Retention
 
 Closed SOS locations are erased after 168 hours, SOS photos and voice notes after 30 days, and expired invitations,
-grants and audit rows on a schedule (see `backend/app/maintenance.py` and `app/privacy.py`). Deleting an account
+grants and audit rows on a schedule, route-planning counts after 7 days (see `backend/app/maintenance.py` and `app/privacy.py`). Deleting an account
 removes its rows, its files and its Firebase sign-in.
 
 ## Tables
@@ -360,6 +363,26 @@ Indexes: `police_reports_incident_id_key` (unique); `police_reports_pkey` (uniqu
 
 Indexes: `ix_police_stations_location` (GiST); `police_stations_osm_id_key` (unique); `police_stations_pkey` (unique)
 
+### `regions`
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| `id` | uuid | no | `gen_random_uuid()` |
+| `country` | character | no | `'IN'::bpchar` |
+| `state` | character varying | no |  |
+| `district` | character varying | yes |  |
+| `name` | character varying | no |  |
+| `level` | character varying | no |  |
+| `lgd_code` | character varying | yes |  |
+| `boundary` | geography | no |  |
+| `boundary_source` | character varying | no |  |
+| `boundary_licence` | character varying | no |  |
+| `status` | character varying | no | `'NONE'::character varying` |
+| `created_at` | timestamp with time zone | no | `now()` |
+| `updated_at` | timestamp with time zone | no | `now()` |
+
+Indexes: `ix_regions_boundary` (GiST); `regions_pkey` (unique)
+
 ### `responder_locations`
 
 | Column | Type | Null | Default |
@@ -374,6 +397,36 @@ Indexes: `ix_police_stations_location` (GiST); `police_stations_osm_id_key` (uni
 | `searched_center` | geography | yes |  |
 
 Indexes: `ix_responder_location_gist` (GiST); `responder_locations_pkey` (unique)
+
+### `route_insights_usage`
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| `day` | date | no |  |
+| `user_id` | uuid | yes |  |
+| `count` | integer | no | `0` |
+| `last_at` | timestamp with time zone | no | `now()` |
+
+Indexes: `ux_route_insights_usage` (unique)
+
+### `safe_places`
+
+| Column | Type | Null | Default |
+|---|---|---|---|
+| `id` | uuid | no | `gen_random_uuid()` |
+| `type` | character varying | no |  |
+| `name` | character varying | no |  |
+| `phone` | character varying | yes |  |
+| `open_24h` | boolean | no | `false` |
+| `location` | geography | no |  |
+| `state` | character varying | yes |  |
+| `source` | character varying | no | `'OSM'::character varying` |
+| `osm_id` | character varying | yes |  |
+| `licence` | character varying | no | `'ODbL-1.0'::character varying` |
+| `created_at` | timestamp with time zone | no | `now()` |
+| `updated_at` | timestamp with time zone | no | `now()` |
+
+Indexes: `ix_safe_places_location` (GiST); `safe_places_osm_id_key` (unique); `safe_places_pkey` (unique)
 
 ### `safety_credentials`
 

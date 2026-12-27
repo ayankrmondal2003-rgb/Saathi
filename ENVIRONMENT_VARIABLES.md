@@ -25,6 +25,11 @@ When startup reports `Invalid settings`, correct the named field in the Render w
 | MAX_LOCATION_AGE_SECONDS / MAX_ACCURACY_METERS | Defaults of 120 seconds / 100 metres for discovery. |
 | CLOSED_LOCATION_HOURS / EXPIRED_GRANT_DAYS / AUDIT_DAYS | Maintenance defaults are 24 hours / 7 days / 30 days. Cleanup requires running the maintenance job. |
 | RESPONDER_HISTORY_DAYS | Responder history length and how long volunteer requests of a closed SOS are kept: 30 days (the maximum; longer needs a privacy-policy change). Replaces EXPIRED_INVITATION_DAYS. |
+| ROUTE_INSIGHTS_ENABLED | Plan my route. `false` by default: every /api/route-insights endpoint answers 404. Turn on only with the app flag. |
+| ROUTE_PROVIDER / ORS_API_KEY / ORS_BASE_URL | `ors` (openrouteservice, HeiGIT, free Standard plan, no billing) or `fake` (simulated routes, no key). ORS_API_KEY is a secret in Render only; without it the routes endpoint answers 503. ORS_BASE_URL defaults to `https://api.heigit.org/openrouteservice`. |
+| ROUTE_INSIGHTS_DAILY_CAP / ROUTE_INSIGHTS_PER_MINUTE | Server caps on route requests: 1500 a UTC day and 30 a minute, under ORS Standard's 2,000 and 40. Raise only after a plan upgrade (for example the ORS Collaborative plan). |
+| ROUTE_INSIGHTS_USER_DAILY / ROUTE_INSIGHTS_MIN_GAP_SECONDS | Per account: 30 routes a UTC day, 3 seconds between requests. |
+| ROUTE_INSIGHTS_SAFE_PLACE_RADIUS_M / ROUTE_PROVIDER_TIMEOUT_SECONDS | Safe places within 300 m of a route; provider timeout 8 s. |
 | surakshaDevApiUrl | Android debug Gradle property or uncommitted root local.properties. Supply only the verified HTTPS origin. |
 
 The server has no SOS_BROADCAST_MODE, SMS_MODE or FIREBASE_ADMIN_CREDENTIALS setting. Public responder discovery and emergency dispatch cannot be enabled by setting those names. TEST_DATABASE_URL and TEST_REDIS_URL are for the isolated test runner. Never point tests at hosted demo data.

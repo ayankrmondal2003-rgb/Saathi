@@ -56,7 +56,9 @@ async def cleanup(db, settings, batch=250):
            AND i.ended_at<now()-make_interval(days => :locations) LIMIT :batch FOR UPDATE OF s SKIP LOCKED)""",
         """UPDATE police_reports SET message_preview=NULL WHERE id IN (SELECT p.id FROM police_reports p
            JOIN incidents i ON i.id=p.incident_id WHERE i.status='CLOSED' AND p.message_preview IS NOT NULL
-           AND i.ended_at<now()-make_interval(days => :locations) LIMIT :batch FOR UPDATE OF p SKIP LOCKED)"""]
+           AND i.ended_at<now()-make_interval(days => :locations) LIMIT :batch FOR UPDATE OF p SKIP LOCKED)""",
+        # Plan my route usage counters (counts only, no places): kept 7 days.
+        """DELETE FROM route_insights_usage WHERE day < (now() AT TIME ZONE 'UTC')::date - 7"""]
     for query in queries:
         await db.execute(text(query), params)
     await delete_old_incidents(db, params)

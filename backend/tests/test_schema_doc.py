@@ -40,11 +40,14 @@ PostgreSQL 16 with PostGIS (Neon in production). The schema is built only by Ale
   (volunteer SOS requests waiting to be pushed).
 - **Files:** `stored_files` (metadata for files in private R2 storage: volunteer documents, SOS photos and voice
   notes, profile photos).
+- **Plan my route:** `safe_places` (hospitals and 24-hour pharmacies from OpenStreetMap; police stations stay in
+  `police_stations`, and the `safe_places_all` view joins both), `regions` (where past-report data could one day be
+  scored; none yet) and `route_insights_usage` (route-planning counts per account and day; no places or routes).
 
 ## Retention
 
 Closed SOS locations are erased after 168 hours, SOS photos and voice notes after 30 days, and expired invitations,
-grants and audit rows on a schedule (see `backend/app/maintenance.py` and `app/privacy.py`). Deleting an account
+grants and audit rows on a schedule, route-planning counts after 7 days (see `backend/app/maintenance.py` and `app/privacy.py`). Deleting an account
 removes its rows, its files and its Firebase sign-in.
 
 ## Tables
