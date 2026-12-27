@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -183,13 +184,15 @@ internal data class MapContent(
 /** The live map inside MaitriMapCard: Google Maps when available, otherwise the "Open in Google Maps" card. */
 @Composable
 internal fun MaitriMap(content: MapContent, emptyLabel: String, modifier: Modifier = Modifier, interactive: Boolean = true,
-                       expandable: Boolean = true, onTap: ((GeoPoint) -> Unit)? = null, onRouteTap: ((String) -> Unit)? = null) {
+                       expandable: Boolean = true, onTap: ((GeoPoint) -> Unit)? = null, onRouteTap: ((String) -> Unit)? = null,
+                       mapPadding: PaddingValues = PaddingValues(0.dp)) {
     val context = LocalContext.current
     val ready = remember(context) { googleMapsReady(context) }
     if (!ready) { MaitriMapFallback(content.markers, emptyLabel, modifier, content.accuracyMeters); return }
     var expanded by rememberSaveable { mutableStateOf(false) }
     MaitriGoogleMap(content, emptyLabel, modifier, interactive, onExpand = if (expandable) ({ expanded = true }) else null,
-        onTap = onTap, onRouteTap = onRouteTap)
+        onTap = onTap, onRouteTap = onRouteTap, mapPadding = mapPadding,
+        controlsPadding = PaddingValues(top = 8.dp, start = 8.dp, end = 8.dp, bottom = mapPadding.calculateBottomPadding() + 8.dp))
     if (expanded) Dialog(onDismissRequest = { expanded = false },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val p = maitriPalette()
@@ -260,10 +263,24 @@ private fun MaitriGoogleMap(content: MapContent, emptyLabel: String, modifier: M
     }
     val bounds = content.bounds()
     var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    // 48 dp of room around the markers, less on small maps (a padding bigger than the map makes the fit fail).
-    val pad = minOf(with(density) { 48.dp.roundToPx() }, minOf(size.width, size.height) / 6)
+    // 48 dp of room around the markers, less on small maps (a padding bigger than the map makes the fit fail). The
+    // visible part is what the map padding leaves (Plan my route: between its top card and its route panel).
+    val visible = with(density) {
+        androidx.compose.ui.unit.IntSize(
+            size.width - (mapPadding.calculateLeftPadding(LayoutDirection.Ltr) + mapPadding.calculateRightPadding(LayoutDirection.Ltr)).roundToPx(),
+            size.height - (mapPadding.calculateTopPadding() + mapPadding.calculateBottomPadding()).roundToPx())
+    }
+    val pad = minOf(with(density) { 48.dp.roundToPx() }, minOf(visible.width, visible.height).coerceAtLeast(0) / 6)
+    // Until the map has drawn every tile (onMapLoaded, seconds on a slow network), stand over the content at once: an
+    // instant move needs neither the map's size nor an animation, and the map then loads street tiles, not all of India.
+    LaunchedEffect(loaded, follow, bounds?.center) {
+        val center = bounds?.center ?: return@LaunchedEffect
+        if (loaded || !follow) return@LaunchedEffect
+        val single = content.markers.size == 1 && content.routes.isEmpty() && content.rangeMeters == null && content.areaMeters == null
+        camera.position = CameraPosition.fromLatLngZoom(center, if (single) 16f else 14f)
+    }
     // Auto-fit: everything relevant in view, with room around it; never closer than street level.
-    LaunchedEffect(loaded, follow, bounds, size) {
+    LaunchedEffect(loaded, follow, bounds, size, mapPadding) {
         if (!loaded || !follow || bounds == null || size == androidx.compose.ui.unit.IntSize.Zero) return@LaunchedEffect
         val single = content.markers.size == 1 && content.routes.isEmpty() && content.rangeMeters == null && content.areaMeters == null
         runCatching {

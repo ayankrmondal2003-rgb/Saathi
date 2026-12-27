@@ -36,8 +36,12 @@ internal object RouteInsightsAvailability {
     }
 }
 
+/** Set only by screenshot tests, to show Plan my route's entry points without asking the server. */
+internal val LocalRouteInsightsAvailable = androidx.compose.runtime.staticCompositionLocalOf<Boolean?> { null }
+
 @Composable
 internal fun rememberRouteInsightsAvailable(uid: String?): Boolean {
+    LocalRouteInsightsAvailable.current?.let { return it }
     val context = LocalContext.current
     var available by remember(uid) { mutableStateOf(RouteInsightsAvailability.cached(context, uid)) }
     LaunchedEffect(uid) { uid?.takeIf { it.isNotBlank() }?.let { available = RouteInsightsAvailability.refresh(context, it) } }

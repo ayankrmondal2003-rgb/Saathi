@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -63,6 +64,7 @@ import `in`.maitri.app.network.PlannedRouteDto
 import `in`.maitri.app.network.RoutePointDto
 import `in`.maitri.app.network.RouteRequestDto
 import `in`.maitri.app.network.RoutesResponseDto
+import `in`.maitri.app.network.RouteInsightsApi
 import `in`.maitri.app.network.SafePlaceDto
 import `in`.maitri.app.network.TripDestinationDto
 import `in`.maitri.app.network.routeError
@@ -93,8 +95,9 @@ internal const val ROUTE_CARD_TAG = "route-card"
  * Nothing about the trip is kept: the points live in this screen's memory only (saved places stay on the phone).
  */
 @Composable
-fun MaitriPlanRoute(uid: String?, sharing: Boolean, onBack: () -> Unit, onShareRoute: (TripDestinationDto) -> Unit,
-                    onSos: () -> Unit) {
+internal fun MaitriPlanRoute(uid: String?, sharing: Boolean, onBack: () -> Unit, onShareRoute: (TripDestinationDto) -> Unit,
+                             onSos: () -> Unit, api: RouteInsightsApi = BackendClient.routes, startAt: GeoPoint? = null,
+                             goTo: GeoPoint? = null) {
     val p = maitriPalette()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -104,8 +107,8 @@ fun MaitriPlanRoute(uid: String?, sharing: Boolean, onBack: () -> Unit, onShareR
     var saved by remember { mutableStateOf(prefs?.places() ?: emptyMap()) }
     var here by remember { mutableStateOf<GeoPoint?>(null) }
     var locating by remember { mutableStateOf(false) }
-    var start by remember { mutableStateOf<GeoPoint?>(null) }  // null: the phone's location
-    var destination by remember { mutableStateOf<GeoPoint?>(null) }
+    var start by remember { mutableStateOf(startAt) }  // null: the phone's location
+    var destination by remember { mutableStateOf(goTo) }
     var destinationName by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf(PointField.TO) }
     var panel by remember { mutableStateOf<RoutePanelState>(RoutePanelState.NeedDestination) }
@@ -135,6 +138,7 @@ fun MaitriPlanRoute(uid: String?, sharing: Boolean, onBack: () -> Unit, onShareR
         if (context.locationAllowed()) scope.launch { locate() }
     }
     LaunchedEffect(Unit) {
+        if (startAt != null) return@LaunchedEffect  // a fixed start (screenshots): the phone's location isn't needed
         if (context.locationAllowed()) locate()
         else permission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
     }
@@ -153,7 +157,7 @@ fun MaitriPlanRoute(uid: String?, sharing: Boolean, onBack: () -> Unit, onShareR
         delay(maxOf(300L, 3100L - (System.currentTimeMillis() - lastRequest)))
         lastRequest = System.currentTimeMillis()
         panel = try {
-            val response = BackendClient.routes.routes(RouteRequestDto(RoutePointDto(from!!.lat, from.lng),
+            val response = api.routes(RouteRequestDto(RoutePointDto(from!!.lat, from.lng),
                 RoutePointDto(to!!.lat, to.lng), mode.api), account)
             selected = response.routes.firstOrNull()?.id
             RoutePanelState.Routes(response)
@@ -164,7 +168,7 @@ fun MaitriPlanRoute(uid: String?, sharing: Boolean, onBack: () -> Unit, onShareR
         val at = origin ?: return@LaunchedEffect
         val account = uid?.let(::ExpectedAccount) ?: return@LaunchedEffect
         if (!showPlaces || !inIndia(at)) return@LaunchedEffect
-        nearby = runCatching { BackendClient.routes.safePlaces(bboxAround(at, 3.0), account).places }.getOrDefault(nearby)
+        nearby = runCatching { api.safePlaces(bboxAround(at, 3.0), account).places }.getOrDefault(nearby)
     }
 
     val routes = (panel as? RoutePanelState.Routes)?.response?.routes.orEmpty()
@@ -181,11 +185,17 @@ fun MaitriPlanRoute(uid: String?, sharing: Boolean, onBack: () -> Unit, onShareR
         else { destination = point; destinationName = name }
     }
 
+    // The map fits its routes into the part the top card and the route panel leave visible.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    var topHeight by remember { mutableIntStateOf(0) }
+    var panelHeight by remember { mutableIntStateOf(0) }
+    val mapPadding = with(density) { PaddingValues(top = topHeight.toDp(), bottom = panelHeight.toDp()) }
     Box(Modifier.fillMaxSize().background(p.background)) {
         MaitriMapCard(markers, Modifier.fillMaxSize(), emptyLabel = tr("Tap the map to choose where you're going"),
             expandable = false, surround = p.background, shape = RectangleShape, routes = mapRoutes, places = places,
-            onTap = { setPoint(it) }, onRouteTap = { selected = it })
-        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            onTap = { setPoint(it) }, onRouteTap = { selected = it }, mapPadding = mapPadding)
+        Column(Modifier.fillMaxWidth().onSizeChanged { topHeight = it.height }.statusBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onBack, Modifier.size(44.dp).background(p.surface, CircleShape)) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, tr("Back"), tint = p.primary)
@@ -234,7 +244,8 @@ fun MaitriPlanRoute(uid: String?, sharing: Boolean, onBack: () -> Unit, onShareR
             }
         }
         RoutePanel(p, panel, mode, selected, sharing, showPlaces,
-            Modifier.align(Alignment.BottomCenter).heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.5f).dp),
+            Modifier.align(Alignment.BottomCenter).heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.4f).dp)  // leaves the map room for the routes
+                .onSizeChanged { panelHeight = it.height },
             onMode = { mode = it }, onSelect = { selected = it }, onGo = { route ->
                 if (prefs?.handOffNoteShown == true) openRoute(context, route, destination, mode) else handOff = route
             }, onShare = { route ->

@@ -5,6 +5,7 @@ import androidx.compose.animation.EnterExitState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,6 +15,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.platform.testTag
@@ -53,7 +55,8 @@ internal fun MaitriMapCard(markers: List<MapMarker>, modifier: Modifier, emptyLa
                            areaMeters: Double? = null, interactive: Boolean = true, expandable: Boolean = true,
                            surround: Color = maitriPalette().background, shape: Shape = RoundedCornerShape(24.dp),
                            routes: List<MapRoute> = emptyList(), places: List<MapPlace> = emptyList(),
-                           onTap: ((GeoPoint) -> Unit)? = null, onRouteTap: ((String) -> Unit)? = null) {
+                           onTap: ((GeoPoint) -> Unit)? = null, onRouteTap: ((String) -> Unit)? = null,
+                           mapPadding: PaddingValues = PaddingValues(0.dp)) {
     val p = maitriPalette()
     val settled = LocalScreenSettled.current
     val lock = LocalPageScrollLock.current
@@ -70,11 +73,12 @@ internal fun MaitriMapCard(markers: List<MapMarker>, modifier: Modifier, emptyLa
     Box(modifier.testTag(MAP_CARD_TAG).then(capture)) {
         Box(Modifier.fillMaxSize().clip(shape).background(p.card), contentAlignment = Alignment.Center) {
             if (settled) MaitriMap(MapContent(markers, accuracyMeters, rangeMeters, alwaysShowAccuracy, areaMeters, routes, places),
-                emptyLabel, Modifier.fillMaxSize(), interactive, expandable, onTap, onRouteTap)
+                emptyLabel, Modifier.fillMaxSize(), interactive, expandable, onTap, onRouteTap, mapPadding)
             else MaitriLoader(logoSize = 40.dp)
         }
-        // Outside the clip, so it can cover whatever a map surface draws past the curve.
-        CornerMask(shape, surround)
+        // Outside the clip, so it can cover whatever a map surface draws past the curve. A square map has no curve, and an
+        // even-odd mask of two equal rectangles would paint over all of it (Plan my route's full-screen map).
+        if (shape != RectangleShape) CornerMask(shape, surround)
     }
 }
 
