@@ -26,6 +26,13 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -92,7 +99,8 @@ fun MaitriHome(state: DemoState, start: (Boolean) -> Unit, contacts: () -> Unit,
         checkIn = { sharingKind = "CHECK_IN" },
         session = session,
         beta = `in`.maitri.app.BuildConfig.VERSION_NAME.contains("beta"),
-        planRoute = onPlanRoute?.let { open -> { open(false) } })
+        planRoute = onPlanRoute?.let { open -> { open(false) } },
+        pulse = !confirm && sharingKind == null)
     if (confirm) {
         // Reached by a quick tap or a screen reader, where a 3-second hold isn't practical.
         AlertDialog(modifier = Modifier.dialogEnter(), onDismissRequest = { confirm = false },
@@ -116,7 +124,8 @@ fun MaitriHome(state: DemoState, start: (Boolean) -> Unit, contacts: () -> Unit,
 internal fun MaitriHomeContent(p: MaitriPalette, contactCount: Int, active: Boolean,
     onSos: () -> Unit, contacts: () -> Unit, notifications: () -> Unit,
     trip: () -> Unit, checkIn: () -> Unit, session: @Composable ColumnScope.() -> Unit = {},
-    onSosTap: () -> Unit = onSos, beta: Boolean = false, unread: Int = 0, planRoute: (() -> Unit)? = null) {
+    onSosTap: () -> Unit = onSos, beta: Boolean = false, unread: Int = 0, planRoute: (() -> Unit)? = null,
+    pulse: Boolean = true) {
     Column(Modifier.fillMaxSize().background(p.background).statusBarsPadding()
         .verticalScroll(rememberScrollState())
         .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = LocalFloatingNavBarPadding.current)) {
@@ -159,7 +168,7 @@ internal fun MaitriHomeContent(p: MaitriPalette, contactCount: Int, active: Bool
             Text(if (active) tr("Open your session for its confirmed status.") else tr("Reach your circle when you need them."),
                 color = p.secondary, fontSize = 11.5.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(13.dp))
-            MaitriHoldButton(p, onSos, onSosTap)
+            MaitriHoldButton(p, onSos, onSosTap, pulse = pulse && !active)
             Spacer(Modifier.height(8.dp))
             Text(if (active) tr("Hold for 3 seconds to open your SOS") else tr("Hold for 3 seconds to alert your circle"),
                 color = p.accent, fontSize = 11.sp, textAlign = TextAlign.Center)
@@ -224,7 +233,7 @@ private fun MaitriQuickAction(title: String, subtitle: String, icon: Int, p: Mai
 private fun PlanRouteCard(p: MaitriPalette, click: () -> Unit) {
     Row(Modifier.fillMaxWidth().pressScale().background(p.surface, RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = click)
         .heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ic_route_outline), null, tint = p.accent, modifier = Modifier.size(23.dp))
+        Icon(painterResource(R.drawable.ic_alt_route_outlined), null, tint = p.accent, modifier = Modifier.size(23.dp))
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(tr("Plan my route"), color = p.primary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
@@ -236,13 +245,16 @@ private fun PlanRouteCard(p: MaitriPalette, click: () -> Unit) {
 }
 
 @Composable
-internal fun MaitriHoldButton(p: MaitriPalette, onComplete: () -> Unit, onTap: () -> Unit = onComplete) {
+internal fun MaitriHoldButton(p: MaitriPalette, onComplete: () -> Unit, onTap: () -> Unit = onComplete, pulse: Boolean = false) {
     val callback by rememberUpdatedState(onComplete)
     val tapCallback by rememberUpdatedState(onTap)
     val haptic = LocalHapticFeedback.current
     var progress by remember { mutableFloatStateOf(0f) }
     var completed by remember { mutableStateOf(false) }
-    Box(Modifier.size(172.dp).semantics {
+    // Idle heartbeat behind the button: off while a hold is in progress (the progress ring is then the only motion).
+    val beat = if (pulse && progress == 0f && sosPulseAllowed()) sosPulseBeat() else null
+    val ring = p.accent
+    Box(Modifier.size(172.dp).drawBehind { beat?.let { drawSosPulse(it.value, ring) } }.semantics {
         role = Role.Button
         contentDescription = tr("Hold SOS for three seconds")
         stateDescription = if(progress > 0) tr("Hold progress {0} percent", (progress * 100).toInt()) else tr("Ready")
@@ -285,6 +297,42 @@ internal fun MaitriHoldButton(p: MaitriPalette, onComplete: () -> Unit, onTap: (
         }
         if (progress > 0f) CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(168.dp),
             color = p.accent, strokeWidth = 3.dp)
+    }
+}
+
+// Heartbeat: two rings 260 ms apart, each 900 ms, then a pause; one cycle is 1.5 s.
+private const val SOS_PULSE_CYCLE_MS = 1500
+private const val SOS_PULSE_RING_MS = 900f
+private val SOS_PULSE_OFFSETS_MS = floatArrayOf(0f, 260f)
+
+/** The pulse runs only while the app is in the foreground and the system's "Remove animations" is off. */
+@Composable
+private fun sosPulseAllowed(): Boolean {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val state by lifecycle.currentStateFlow.collectAsState()
+    val foreground = state.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    val context = LocalContext.current
+    // Re-read when the app comes back, in case the setting changed meanwhile.
+    val animations = remember(foreground) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }
+    return foreground && animations
+}
+
+/** Milliseconds into the current heartbeat cycle. Read only while drawing, so a beat redraws without recomposing. */
+@Composable
+private fun sosPulseBeat(): State<Float> = rememberInfiniteTransition(label = "sos pulse").animateFloat(
+    initialValue = 0f, targetValue = SOS_PULSE_CYCLE_MS.toFloat(),
+    animationSpec = infiniteRepeatable(tween(SOS_PULSE_CYCLE_MS, easing = LinearEasing)), label = "sos beat")
+
+/** Each ring grows from the button's edge to 1.35x while fading from 0.25 to 0, behind the button. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSosPulse(ms: Float, color: Color) {
+    val edge = size.minDimension / 2f
+    for (offset in SOS_PULSE_OFFSETS_MS) {
+        val f = (ms - offset) / SOS_PULSE_RING_MS
+        if (f <= 0f || f >= 1f) continue
+        val grow = FastOutSlowInEasing.transform(f)
+        drawCircle(color.copy(alpha = 0.25f * (1f - f)), radius = edge * (1f + 0.35f * grow))
     }
 }
 
