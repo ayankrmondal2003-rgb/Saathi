@@ -23,6 +23,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -283,10 +286,28 @@ private fun ProfileRow(y: Int, height: Int, title: Int, detail: Int, value: Stri
             Spacer(Modifier.height(3.dp))
             FitText(strings.getString(detail), Modifier, p.secondary, 10f, 12f)
         }
-        if (value != null) Text(value, Modifier.align(Alignment.CenterEnd).padding(end = if (title == S.settings_vibrations) 24.dp else 36.dp),
-            color = if (title == S.settings_vibrations) p.accent else p.secondary, fontSize = 11.sp)
+        if (value != null && title == S.settings_vibrations) TestPill(value, p, Modifier.align(Alignment.CenterEnd))
+        else if (value != null) Text(value, Modifier.align(Alignment.CenterEnd).padding(end = 36.dp),
+            color = p.secondary, fontSize = 11.sp)
     }
 }
+/**
+ * The "Test" pill on the Test vibrations row (it used to be baked into the 09 artwork, off-centre text). Label
+ * centred both ways, 36dp tall, 16dp either side, and it grows with large text. Its right edge sits where the
+ * switches below end visibly: their Row's 12dp end padding plus the 5.2dp a 52dp switch at 0.8 scale shows inside its
+ * bounds. Decoration only: the whole row stays the button.
+ */
+@Composable
+private fun TestPill(label: String, p: MaitriPalette, modifier: Modifier) {
+    Box(modifier.padding(end = 17.dp).heightIn(min = 36.dp).background(p.card, CircleShape).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center) {
+        Text(label, color = p.accent, fontSize = 11.sp, maxLines = 1, textAlign = TextAlign.Center,
+            style = LocalTextStyle.current.copy(lineHeight = 14.sp,
+                platformStyle = PlatformTextStyle(includeFontPadding = false),
+                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)))
+    }
+}
+
 @Preview(widthDp = 390, heightDp = 844)
 @Composable
 private fun MaitriSettingsLightPreview() {
