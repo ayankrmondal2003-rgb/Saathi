@@ -9,7 +9,7 @@ from sqlalchemy.engine import make_url
 
 from app.activity import DbActivity
 from app.config import Settings
-from app.database.engine import is_pooled, normalize_url
+from app.database.engine import is_pooled, make_engine, normalize_url
 from app.storage import Bucket, presign
 from tests.test_maitri_features import maitri_env  # noqa: F401  (fixture)
 
@@ -52,6 +52,40 @@ def test_plain_postgres_url_is_accepted_from_neon_console():
     assert settings.database_url.get_secret_value().startswith("postgresql+asyncpg://")
 
 
+# --- Supabase connection strings -------------------------------------------------------------------------------
+
+SUPABASE_SESSION = "postgresql://postgres.abcdefghijklmnop:p@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
+
+
+def test_supabase_session_pooler_url_requires_tls_and_keeps_statement_cache():
+    settings = Settings(_env_file=None, firebase_project_id="p", database_url=SUPABASE_SESSION)
+    url = normalize_url(make_url(settings.database_url.get_secret_value()))
+    assert url.drivername == "postgresql+asyncpg"
+    assert dict(url.query) == {"ssl": "require"}
+    assert not is_pooled(url), "session mode keeps one server connection per client"
+
+
+def test_supabase_explicit_tls_mode_wins_and_transaction_pooler_disables_cache():
+    assert dict(normalize_url(make_url(SUPABASE_SESSION + "?sslmode=verify-full")).query) == {"ssl": "verify-full"}
+    assert dict(normalize_url(make_url(SUPABASE_SESSION + "?ssl=require")).query) == {"ssl": "require"}
+    assert is_pooled(make_url(SUPABASE_SESSION.replace(":5432/", ":6543/")))
+    direct = normalize_url(make_url("postgresql+asyncpg://postgres:p@db.abcdefghijklmnop.supabase.co:5432/postgres"))
+    assert dict(direct.query) == {"ssl": "require"} and not is_pooled(direct)
+
+
+def test_engine_pool_is_capped_at_ten_connections():
+    engine = make_engine(SUPABASE_SESSION.replace("postgresql://", "postgresql+asyncpg://"), pool_pre_ping=True)
+    try:
+        assert engine.pool.size() == 5 and engine.pool._max_overflow == 5
+    finally:
+        engine.sync_engine.dispose()
+
+
+def test_local_urls_get_no_tls_default():
+    assert dict(normalize_url(make_url("postgresql+asyncpg://u:p@127.0.0.1:5432/x_test")).query) == {}
+    assert dict(normalize_url(make_url("postgresql+asyncpg://u:p@db:5432/suraksha_dev")).query) == {}
+
+
 # --- Letting the database sleep -------------------------------------------------------------------------------
 
 def test_background_loops_poll_only_while_busy_plus_an_hourly_sweep():
@@ -83,6 +117,26 @@ def test_ready_never_touches_the_database(maitri_env):
         client.app.state.sessions = real
     assert response.status_code == 200 and response.json()["status"] == "ready"
     assert client.get("/health/db").status_code == 200
+
+
+def test_health_is_200_without_touching_or_waking_the_database(maitri_env):
+    client, _, _, _ = maitri_env
+
+    class Asleep:
+        def __call__(self, *args, **kwargs):
+            raise AssertionError("/health opened a database session")
+        begin = __call__
+
+    activity = client.app.state.activity
+    activity._last_request = -10_000
+    real = client.app.state.sessions
+    client.app.state.sessions = Asleep()
+    try:
+        response = client.get("/health")
+    finally:
+        client.app.state.sessions = real
+    assert response.status_code == 200 and response.json() == {"status": "ok", "service": "Maitri API"}
+    assert not activity.busy(), "/health must not restart background database polling"
 
 
 def test_api_requests_mark_the_database_busy(maitri_env):

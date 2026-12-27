@@ -118,7 +118,7 @@ Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (tok
 | Method | Path | Access | What it does |
 |---|---|---|---|
 | GET | `/health` | public | Liveness: the process is up. |
-| GET | `/health/db` | public | Deep check for manual diagnosis. It wakes the database; never point a monitor or keep-alive at it. |
+| GET | `/health/db` | public | Deep check: one PostGIS query. A once-a-day ping keeps a free Supabase project from pausing; do not poll it often. |
 | GET | `/ready` | public | Cheap: answers from this process only and never opens a database connection, so Render's health check and the cron-job.org keep-alive keep the API warm without waking a suspended Neon compute. Database problems surface on the first API call and on /health/db. |
 
 ### `app.police`

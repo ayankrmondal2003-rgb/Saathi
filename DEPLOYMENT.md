@@ -3,7 +3,7 @@
 | Piece | Service (free tier) | Notes |
 |---|---|---|
 | API | **Render Free** web service (`render.yaml`) | Sleeps after 15 idle minutes; a cron-job.org ping keeps it warm |
-| Database | **Neon Free** Postgres + PostGIS | Scales to zero after 5 idle minutes; the API only wakes it when the app is in use |
+| Database | **Supabase Free** Postgres + PostGIS, through the session pooler | Replaced Neon Free in December 2026 after its compute hours ran out; see "Supabase: the database" below |
 | Files | **Cloudflare R2**, one private bucket | Phones upload and download directly with 5-minute presigned URLs |
 | Realtime bus | In-process (no Redis) | One worker; Redis is optional and only needed for more than one |
 | Keep-alive | **cron-job.org** | `GET /ready` every 10 minutes; never touches the database |
@@ -24,7 +24,7 @@ Checked November 2026. Recheck the linked pages before relying on them.
 
 ### How the database gets to sleep
 
-- **`/ready` never opens a database connection.** Render's health check and the keep-alive ping only reach the API process. Use `/health/db` for a manual database check; it wakes Neon, so never point a monitor at it.
+- **`/ready` never opens a database connection.** Render's health check and the keep-alive ping only reach the API process. Use `/health/db` for a database check. On Supabase a once-a-day ping is fine (see above); don't poll it every few minutes.
 - **Background jobs only poll while the app is in use.** The geofence/expiry loop (every 30 s) and the notification outbox (every 2 s) touch the database only within `DB_IDLE_SECONDS` (default 900 = 15 min) of the last `/api/` request. When idle, each loop does one sweep per `IDLE_SWEEP_SECONDS` (default 3600) to expire orphaned incidents and stale shares.
 - **An SOS keeps itself awake.** The phone uploads a fix every few seconds and screen 08 polls the incident, so time-critical work never waits for the hourly sweep.
 - **Rough budget at 0.25 CU:**
@@ -33,7 +33,17 @@ Checked November 2026. Recheck the linked pages before relying on them.
   - Light testing stays well under 100. Watch **Neon console → Usage**.
 - **If the limit is hit, Neon suspends the compute until next month.** Every API call then fails. The app keeps retrying the SOS and keeps **Call 112** on screen.
 
-## 1. Neon: create the database
+## Supabase: the database (current)
+
+Neon's free compute hours ran out, so the database is now a Supabase Free project. The Neon steps below are kept for reference.
+
+- **Connection:** Supabase → **Connect → Session pooler**, port **5432**: `postgresql://postgres.<project-ref>:<password>@aws-0-ap-south-1.pooler.supabase.com:5432/postgres`. Use it as `DATABASE_URL` with `postgresql+asyncpg://` and `?ssl=require`. The server adds both if they are missing. The session pooler works over IPv4, which Render needs; the direct `db.<ref>.supabase.co` host is IPv6-only on the free plan.
+- **Not the transaction pooler (6543)** unless you have to. It works (the server turns off asyncpg's statement cache on that port), but session mode needs nothing special.
+- **PostGIS** is created by `render-migrate.sh` (`CREATE EXTENSION IF NOT EXISTS postgis`, then `alembic upgrade head`) on every start.
+- **Connections:** every engine is capped at 10 (`pool_size` 5 + `max_overflow` 5, in `app/database/engine.py`), safely under the session pooler's client limit. The startup migration closes its engine before uvicorn starts.
+- **Inactivity:** Supabase pauses free projects that see no database activity for about a week. `/ready` and `/health` never touch the database, so the 10-minute keep-alive does not prevent this. Add a second cron-job.org job that calls **`GET /health/db` once a day**. It runs one PostGIS query (`SELECT PostGIS_Version(), id FROM incidents LIMIT 0`) and returns 200, or 503 if the database is unreachable. It does not restart the background loops. If the project is paused anyway, restore it in the Supabase dashboard.
+
+## 1. Neon: create the database (previous setup)
 
 1. Sign up at [neon.com](https://neon.com) and create a project:
    - **Region:** AWS Asia Pacific (Singapore), `aws-ap-southeast-1`, the same region as the Render service.
@@ -128,7 +138,7 @@ The free stack runs **without Redis**. With `REDIS_URL` unset, realtime events a
 
 | Variable | Required | Value |
 |---|---|---|
-| `DATABASE_URL` | yes | Neon connection string (secret) |
+| `DATABASE_URL` | yes | Supabase session-pooler URL as `postgresql+asyncpg://…:5432/postgres?ssl=require` (secret) |
 | `FIREBASE_PROJECT_ID` | yes | `surakshanet-c4ec1` (in `render.yaml`) |
 | `GOOGLE_APPLICATION_CREDENTIALS` | yes | `/etc/secrets/firebase-admin.json`, uploaded under **Secret Files** |
 | `ENVIRONMENT` | yes | `beta` for the friends beta: any verified account may use Maitri and SOS is real. `development` keeps the test-account allowlist. The pre-beta code on `master` doesn't accept `beta`: set `development` before deploying older code |

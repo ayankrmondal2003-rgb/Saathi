@@ -1,4 +1,4 @@
-# Zero-cost layout (see DEPLOYMENT.md): Render Free runs only the API. The database is Neon Free, files are in a
+# Zero-cost layout (see DEPLOYMENT.md): Render Free runs only the API. The database is Supabase Free, files are in a
 # private Cloudflare R2 bucket, and Redis is not used (single worker, in-memory realtime bus).
 services:
   - type: web
@@ -8,11 +8,11 @@ services:
     plan: free
     region: singapore
     autoDeployTrigger: "off"
-    # Cheap and process-local: never opens a database connection, so it does not wake Neon.
+    # Cheap and process-local: never opens a database connection.
     healthCheckPath: /ready
     dockerCommand: sh /app/start-render.sh
     envVars:
-      # Neon connection string (direct, non-pooler endpoint), pasted in the dashboard. Never committed,
+      # Supabase session-pooler URL (port 5432, postgresql+asyncpg://…?ssl=require), pasted in the dashboard. Never committed,
       # and not linked to a Render database.
       - key: DATABASE_URL
         sync: false
