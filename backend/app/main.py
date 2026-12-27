@@ -186,7 +186,7 @@ def create_app(settings=None, *, initialize_firebase=True):
 
     @app.get("/health/db")
     async def database_health():
-        """Deep check for manual diagnosis. It wakes the database; never point a monitor or keep-alive at it."""
+        """Deep check: one PostGIS query. A once-a-day ping keeps a free Supabase project from pausing; do not poll it often."""
         try:
             async with app.state.sessions() as session:
                 await session.execute(text("SELECT PostGIS_Version(), id FROM incidents LIMIT 0"))
