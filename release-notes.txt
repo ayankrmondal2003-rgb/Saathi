@@ -1,10 +1,12 @@
-Maitri 0.9.7-beta.8 - new server database and a tidier settings screen
+Maitri 0.9.8-beta.9 - Plan my route, and a calmer SOS button
 
 What's new:
-- Maitri's server now runs on a new database. If something you set up before is missing (your profile details, circle, Safety PINs or volunteer sign-up), please set it up again.
-- Profile > "Report SOS to nearest police station" has a new outlined icon that matches the other settings.
+- Plan my route (new, beta): from Home, tap the map to choose where you're going and pick Walk, Two-wheeler or Car. Maitri shows up to three routes with the police stations, hospitals and 24-hour pharmacies near each one. Go opens Google Maps; "Share this route" starts Share my trip with that destination. Safe places are listed for West Bengal only for now, and Two-wheeler uses car roads.
+- The SOS button now has a gentle heartbeat pulse while Home is idle. Holding it works exactly as before.
+- Small fixes: a new Plan my route icon, and the "Test" pill in Profile > Test vibrations lines up with the switches.
 
 Reminders:
 - SOS here is REAL: your circle gets an alert and your live location. Don't hold the SOS button for fun.
+- Routes come from OpenStreetMap and may be wrong or out of date. Maitri can't tell you whether a route is safe.
 - In a real emergency, call 112.
 - Report problems from Profile > Help & support, or reply to the invite email.
