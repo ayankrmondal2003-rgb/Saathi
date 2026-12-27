@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Profile & settings -> "Report SOS to nearest police station": an outlined police badge drawn like the artwork's
+     row icons (maitri_*_09). Same shield as the Permissions icon, scaled from its 20 grid to 24 (stroke 2.04 = 1.7dp
+     when shown at 20dp), round caps and joins, no fill. The tint comes from the caller (the palette accent). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12 3L4 6V12C4 17 12 21 12 21C12 21 20 17 20 12V6L12 3Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.04"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M12 7.1 L13.2 9.74 L16.09 10.07 L13.95 12.03 L14.53 14.88 L12 13.45 L9.47 14.88 L10.05 12.03 L7.91 10.07 L10.8 9.74Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.04"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
