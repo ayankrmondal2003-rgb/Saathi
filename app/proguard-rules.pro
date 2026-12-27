@@ -15,3 +15,8 @@
 # Gson reads Kotlin data classes by field name; keep the app's network models exactly as declared.
 -keep class in.maitri.app.network.** { <fields>; <init>(...); }
 -keep class in.maitri.app.ui.ReportDto { <fields>; <init>(...); }
+
+# Kotlin's multifile classes (StringsKt__StringBuilderKt and the like) extend each other's package-private parts. R8's
+# library optimization (optimization.packageScope) once renamed one into another package, and the release build crashed
+# at launch with IllegalAccessError (0.9.8-beta.9, inside Firebase Sessions). Keeping their names keeps them in place.
+-keepnames class kotlin.**Kt__*
