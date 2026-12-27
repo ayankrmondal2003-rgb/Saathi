@@ -65,6 +65,8 @@ android {
         val (major, minor, patch) = listOf(0, 9, 7)
         versionCode = major * 10000 + minor * 100 + patch
         versionName = "$major.$minor.$patch-beta.8"
+        // Plan my route: on in beta builds (the server's ROUTE_INSIGHTS_ENABLED must be on too), off in a release.
+        buildConfigField("boolean", "ROUTE_INSIGHTS", versionName!!.contains("beta").toString())
         // Google Maps key from local.properties (maitriMapsApiKey), never committed. Restricted in the Cloud console
         // to this package + Maitri's signing certificates and to the Maps SDK for Android only.
         manifestPlaceholders["maitriMapsApiKey"] = localSetting("maitriMapsApiKey")

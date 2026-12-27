@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -48,6 +49,9 @@ import com.google.android.gms.maps.model.BitmapDescriptor
 import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.Dash
+import com.google.android.gms.maps.model.Dot
+import com.google.android.gms.maps.model.JointType
+import com.google.android.gms.maps.model.RoundCap
 import com.google.android.gms.maps.model.Gap
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
@@ -59,8 +63,18 @@ import kotlin.math.*
 /** A point drawn on the map. [kind] picks the marker. */
 internal data class MapMarker(val latitude: Double, val longitude: Double, val kind: MarkerKind)
 
-/** Pink pin: the person in danger. Teal dot: a responder. Blue dot (with its accuracy circle): you. */
-internal enum class MarkerKind { PERSON_IN_NEED, YOU, RESPONDER }
+/**
+ * Pink pin: the person in danger. Teal dot: a responder. Blue dot (with its accuracy circle): you. Ring: where a trip
+ * is heading (Plan my route, Share my trip).
+ */
+internal enum class MarkerKind { PERSON_IN_NEED, YOU, RESPONDER, DESTINATION }
+
+/** Plan my route: one route line. [line] gives its pattern; the [selected] one is drawn wider, in the accent, on top. */
+internal data class MapRoute(val id: String, val points: List<GeoPoint>, val line: RouteLine, val selected: Boolean)
+
+/** Safe places (Plan my route), each with its own outlined icon. */
+internal enum class PlaceKind { POLICE, HOSPITAL, PHARMACY }
+internal data class MapPlace(val id: String, val lat: Double, val lng: Double, val kind: PlaceKind, val name: String)
 
 /** Great-circle distance in metres. Shown only as an approximate, straight-line value (no routing service). */
 internal fun straightLineMeters(aLat: Double, aLon: Double, bLat: Double, bLon: Double): Double {
@@ -145,15 +159,20 @@ internal data class MapContent(
     val alwaysShowAccuracy: Boolean = false,
     /** Screen 06: "somewhere within this distance of you". No pin for the person: their position isn't known yet. */
     val areaMeters: Double? = null,
+    val routes: List<MapRoute> = emptyList(),
+    val places: List<MapPlace> = emptyList(),
 ) {
     /** The marker the circles belong to: you, else the person in need. */
     val anchor: MapMarker? get() = markers.firstOrNull { it.kind == MarkerKind.YOU } ?: markers.firstOrNull { it.kind != MarkerKind.RESPONDER }
 
     /** Everything the camera keeps in view: the markers, and the full circles. */
     fun bounds(): LatLngBounds? {
-        if (markers.isEmpty()) return null
+        if (markers.isEmpty() && routes.isEmpty()) return null
         val b = LatLngBounds.builder()
         markers.forEach { b.include(LatLng(it.latitude, it.longitude)) }
+        // Every route, sampled (a long route has thousands of points), always including its ends.
+        routes.forEach { r -> r.points.filterIndexed { i, _ -> i % 10 == 0 || i == r.points.lastIndex }
+            .forEach { b.include(LatLng(it.lat, it.lng)) } }
         val a = anchor
         if (a != null) listOfNotNull(rangeMeters, areaMeters).maxOrNull()?.let { r ->
             for (point in circleRing(a.latitude, a.longitude, r, 16)) b.include(LatLng(point.second, point.first))
@@ -165,12 +184,15 @@ internal data class MapContent(
 /** The live map inside MaitriMapCard: Google Maps when available, otherwise the "Open in Google Maps" card. */
 @Composable
 internal fun MaitriMap(content: MapContent, emptyLabel: String, modifier: Modifier = Modifier, interactive: Boolean = true,
-                       expandable: Boolean = true) {
+                       expandable: Boolean = true, onTap: ((GeoPoint) -> Unit)? = null, onRouteTap: ((String) -> Unit)? = null,
+                       mapPadding: PaddingValues = PaddingValues(0.dp)) {
     val context = LocalContext.current
     val ready = remember(context) { googleMapsReady(context) }
     if (!ready) { MaitriMapFallback(content.markers, emptyLabel, modifier, content.accuracyMeters); return }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    MaitriGoogleMap(content, emptyLabel, modifier, interactive, onExpand = if (expandable) ({ expanded = true }) else null)
+    MaitriGoogleMap(content, emptyLabel, modifier, interactive, onExpand = if (expandable) ({ expanded = true }) else null,
+        onTap = onTap, onRouteTap = onRouteTap, mapPadding = mapPadding,
+        controlsPadding = PaddingValues(top = 8.dp, start = 8.dp, end = 8.dp, bottom = mapPadding.calculateBottomPadding() + 8.dp))
     if (expanded) Dialog(onDismissRequest = { expanded = false },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val p = maitriPalette()
@@ -178,7 +200,8 @@ internal fun MaitriMap(content: MapContent, emptyLabel: String, modifier: Modifi
             // Above the phone's navigation buttons: the Google logo (map content padding) and + / −.
             val bars = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             MaitriGoogleMap(content, emptyLabel, Modifier.fillMaxSize(), interactive = true, onExpand = null,
-                controlsPadding = PaddingValues(bottom = bars + 24.dp, end = 12.dp), mapPadding = PaddingValues(bottom = bars))
+                controlsPadding = PaddingValues(bottom = bars + 24.dp, end = 12.dp), mapPadding = PaddingValues(bottom = bars),
+                onTap = onTap, onRouteTap = onRouteTap)
             IconButton(onClick = { expanded = false },
                 Modifier.statusBarsPadding().padding(16.dp).size(48.dp).shadow(4.dp, CircleShape).background(p.surface, CircleShape)) {
                 Icon(Icons.Rounded.Close, tr("Close full-screen map"), tint = p.primary)
@@ -216,7 +239,8 @@ private val RESPONDER_TEAL = Color(0xFF0E9F8E)
 @Composable
 private fun MaitriGoogleMap(content: MapContent, emptyLabel: String, modifier: Modifier, interactive: Boolean,
                             onExpand: (() -> Unit)?, controlsPadding: PaddingValues = PaddingValues(8.dp),
-                            mapPadding: PaddingValues = PaddingValues(0.dp)) {
+                            mapPadding: PaddingValues = PaddingValues(0.dp), onTap: ((GeoPoint) -> Unit)? = null,
+                            onRouteTap: ((String) -> Unit)? = null) {
     val p = maitriPalette()
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -232,17 +256,33 @@ private fun MaitriGoogleMap(content: MapContent, emptyLabel: String, modifier: M
             MapStyleOptions(if (interactive) json else json.removeSuffix("]").trimEnd() + NO_LABELS)
         }.getOrNull()
     }
+    // New routes are always brought into view, even after the user moved the map.
+    LaunchedEffect(content.routes.map { it.id }) { if (content.routes.isNotEmpty()) follow = true }
     LaunchedEffect(camera.isMoving) {
         if (camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) follow = false
     }
     val bounds = content.bounds()
     var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    // 48 dp of room around the markers, less on small maps (a padding bigger than the map makes the fit fail).
-    val pad = minOf(with(density) { 48.dp.roundToPx() }, minOf(size.width, size.height) / 6)
+    // 48 dp of room around the markers, less on small maps (a padding bigger than the map makes the fit fail). The
+    // visible part is what the map padding leaves (Plan my route: between its top card and its route panel).
+    val visible = with(density) {
+        androidx.compose.ui.unit.IntSize(
+            size.width - (mapPadding.calculateLeftPadding(LayoutDirection.Ltr) + mapPadding.calculateRightPadding(LayoutDirection.Ltr)).roundToPx(),
+            size.height - (mapPadding.calculateTopPadding() + mapPadding.calculateBottomPadding()).roundToPx())
+    }
+    val pad = minOf(with(density) { 48.dp.roundToPx() }, minOf(visible.width, visible.height).coerceAtLeast(0) / 6)
+    // Until the map has drawn every tile (onMapLoaded, seconds on a slow network), stand over the content at once: an
+    // instant move needs neither the map's size nor an animation, and the map then loads street tiles, not all of India.
+    LaunchedEffect(loaded, follow, bounds?.center) {
+        val center = bounds?.center ?: return@LaunchedEffect
+        if (loaded || !follow) return@LaunchedEffect
+        val single = content.markers.size == 1 && content.routes.isEmpty() && content.rangeMeters == null && content.areaMeters == null
+        camera.position = CameraPosition.fromLatLngZoom(center, if (single) 16f else 14f)
+    }
     // Auto-fit: everything relevant in view, with room around it; never closer than street level.
-    LaunchedEffect(loaded, follow, bounds, size) {
+    LaunchedEffect(loaded, follow, bounds, size, mapPadding) {
         if (!loaded || !follow || bounds == null || size == androidx.compose.ui.unit.IntSize.Zero) return@LaunchedEffect
-        val single = content.markers.size == 1 && content.rangeMeters == null && content.areaMeters == null
+        val single = content.markers.size == 1 && content.routes.isEmpty() && content.rangeMeters == null && content.areaMeters == null
         runCatching {
             if (single) camera.animate(CameraUpdateFactory.newLatLngZoom(bounds.center, 16f), 600)
             else {
@@ -262,7 +302,7 @@ private fun MaitriGoogleMap(content: MapContent, emptyLabel: String, modifier: M
                 scrollGesturesEnabled = interactive, zoomGesturesEnabled = interactive, indoorLevelPickerEnabled = false,
                 scrollGesturesEnabledDuringRotateOrZoom = interactive),
             onMapLoaded = { loaded = true },
-            onMapClick = { onExpand?.invoke() },
+            onMapClick = { at -> if (onTap != null) onTap(GeoPoint(at.latitude, at.longitude)) else onExpand?.invoke() },
         ) {
             val anchor = content.anchor
             val icons = rememberMarkerIcons(p.dark)
@@ -285,6 +325,32 @@ private fun MaitriGoogleMap(content: MapContent, emptyLabel: String, modifier: M
                         strokeColor = color.copy(alpha = 0.5f), strokeWidth = with(density) { 1.dp.toPx() })
                 }
             }
+            // Routes under everything; the selected one above the others.
+            content.routes.sortedBy { it.selected }.forEach { route ->
+                key(route.id) {
+                    val width = with(density) { (if (route.selected) 6.dp else 4.dp).toPx() }
+                    Polyline(points = route.points.map { LatLng(it.lat, it.lng) },
+                        color = if (route.selected) p.accent else p.secondary.copy(alpha = 0.75f), width = width,
+                        pattern = when (route.line) {
+                            RouteLine.SOLID -> null
+                            RouteLine.DASHED -> listOf(Dash(width * 3), Gap(width * 1.6f))
+                            RouteLine.DOTTED -> listOf(Dot(), Gap(width * 1.4f))
+                        },
+                        jointType = JointType.ROUND, startCap = RoundCap(), endCap = RoundCap(),
+                        zIndex = if (route.selected) 1f else 0f, clickable = onRouteTap != null,
+                        onClick = { onRouteTap?.invoke(route.id) })
+                }
+            }
+            if (content.places.isNotEmpty()) {
+                val placeIcons = rememberPlaceIcons(p)
+                content.places.forEach { place ->
+                    key(place.id) {
+                        Marker(state = remember { MarkerState(LatLng(place.lat, place.lng)) }, icon = placeIcons[place.kind],
+                            title = place.name, snippet = placeTitle(place.kind), anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
+                            zIndex = 0.5f)
+                    }
+                }
+            }
             content.markers.forEachIndexed { index, marker ->
                 key(marker.kind, index) { MovingMarker(marker, icons, title = markerTitle(marker.kind)) }
             }
@@ -292,7 +358,7 @@ private fun MaitriGoogleMap(content: MapContent, emptyLabel: String, modifier: M
         if (content.markers.isEmpty() && emptyLabel.isNotBlank()) Text(emptyLabel, Modifier.align(Alignment.Center)
             .background(p.surface.copy(alpha = 0.92f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
             color = p.primary, fontSize = 12.sp)
-        if (interactive && content.markers.isNotEmpty()) Column(Modifier.align(Alignment.BottomEnd).padding(controlsPadding),
+        if (interactive && (content.markers.isNotEmpty() || content.routes.isNotEmpty())) Column(Modifier.align(Alignment.BottomEnd).padding(controlsPadding),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
             if (!follow) MapButton(p, Icons.Rounded.MyLocation, tr("Re-centre the map")) { follow = true }
             Column(Modifier.shadow(3.dp, RoundedCornerShape(14.dp)).background(p.surface, RoundedCornerShape(14.dp))) {
@@ -318,6 +384,48 @@ private fun markerTitle(kind: MarkerKind) = when (kind) {
     MarkerKind.PERSON_IN_NEED -> tr("Person in need")
     MarkerKind.YOU -> tr("You")
     MarkerKind.RESPONDER -> tr("Responder")
+    MarkerKind.DESTINATION -> tr("Destination")
+}
+
+internal fun placeTitle(kind: PlaceKind) = when (kind) {
+    PlaceKind.POLICE -> tr("Police station")
+    PlaceKind.HOSPITAL -> tr("Hospital")
+    PlaceKind.PHARMACY -> tr("Pharmacy, open 24 hours")
+}
+
+internal fun placeIcon(kind: PlaceKind) = when (kind) {
+    PlaceKind.POLICE -> R.drawable.ic_police_badge_outline
+    PlaceKind.HOSPITAL -> R.drawable.ic_hospital_outline
+    PlaceKind.PHARMACY -> R.drawable.ic_pharmacy_outline
+}
+
+/** Safe-place markers: the outlined icon in the accent, on a round surface-coloured badge with an accent ring. */
+@Composable
+private fun rememberPlaceIcons(p: MaitriPalette): Map<PlaceKind, BitmapDescriptor> {
+    val context = LocalContext.current
+    val density = LocalDensity.current.density
+    return remember(p.dark, density) {
+        PlaceKind.entries.associateWith { kind ->
+            val edge = (30 * density).roundToInt()
+            val bitmap = Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            val c = edge / 2f
+            paint.color = p.surface.toArgb()
+            canvas.drawCircle(c, c, c - density, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1.5f * density
+            paint.color = p.accent.toArgb()
+            canvas.drawCircle(c, c, c - 1.5f * density, paint)
+            ContextCompat.getDrawable(context, placeIcon(kind))?.mutate()?.let { icon ->
+                val inset = (7 * density).roundToInt()
+                icon.setTint(p.accent.toArgb())
+                icon.setBounds(inset, inset, edge - inset, edge - inset)
+                icon.draw(canvas)
+            }
+            BitmapDescriptorFactory.fromBitmap(bitmap)
+        }
+    }
 }
 
 /** A marker that glides to each new position instead of jumping (about 0.8 s). */
@@ -338,7 +446,8 @@ private fun MovingMarker(marker: MapMarker, icons: Map<MarkerKind, BitmapDescrip
     Marker(state = state, icon = icons[marker.kind], title = title,
         anchor = if (marker.kind == MarkerKind.PERSON_IN_NEED) androidx.compose.ui.geometry.Offset(0.5f, 1f)
             else androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
-        zIndex = when (marker.kind) { MarkerKind.PERSON_IN_NEED -> 3f; MarkerKind.RESPONDER -> 2f; MarkerKind.YOU -> 1f })
+        zIndex = when (marker.kind) { MarkerKind.PERSON_IN_NEED -> 3f; MarkerKind.RESPONDER -> 2f; MarkerKind.DESTINATION -> 2.5f
+            MarkerKind.YOU -> 1f })
 }
 
 /** Maitri's markers: the pink pin artwork, and drawn dots for you (blue) and responders (teal). */
@@ -351,8 +460,31 @@ private fun rememberMarkerIcons(dark: Boolean): Map<MarkerKind, BitmapDescriptor
             ?.toBitmap()?.let { BitmapDescriptorFactory.fromBitmap(it) } ?: BitmapDescriptorFactory.defaultMarker(340f)
         mapOf(MarkerKind.PERSON_IN_NEED to pin,
             MarkerKind.YOU to BitmapDescriptorFactory.fromBitmap(dot(YOU_BLUE, 18f * density, 3f * density)),
-            MarkerKind.RESPONDER to BitmapDescriptorFactory.fromBitmap(dot(RESPONDER_TEAL, 16f * density, 3f * density)))
+            MarkerKind.RESPONDER to BitmapDescriptorFactory.fromBitmap(dot(RESPONDER_TEAL, 16f * density, 3f * density)),
+            MarkerKind.DESTINATION to BitmapDescriptorFactory.fromBitmap(target(DESTINATION_RED, 20f * density, density)))
     }
+}
+
+private val DESTINATION_RED = Color(0xFFC91F59)
+
+/** A destination: a white disc with a thick coloured ring and a coloured centre, so it differs from the dots by shape. */
+private fun target(color: Color, size: Float, density: Float): Bitmap {
+    val edge = (size + 6 * density).roundToInt()
+    val bitmap = Bitmap.createBitmap(edge, edge, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val c = edge / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    paint.color = 0x33000000
+    canvas.drawCircle(c, c + 1f, size / 2 + 2 * density, paint)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(c, c, size / 2 + density, paint)
+    paint.color = color.toArgb()
+    paint.style = Paint.Style.STROKE
+    paint.strokeWidth = 3.5f * density
+    canvas.drawCircle(c, c, size / 2 - 2 * density, paint)
+    paint.style = Paint.Style.FILL
+    canvas.drawCircle(c, c, size / 6, paint)
+    return bitmap
 }
 
 /** A filled circle with a white ring and a soft shadow, [size] px across. */

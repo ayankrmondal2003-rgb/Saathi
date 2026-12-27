@@ -208,3 +208,22 @@ def test_expired_pairing_code_rejected(client_env):
     assert client.post("/api/circle-sharing/links", headers=headers(), json=binding).status_code == 404
 
 
+
+
+def test_trip_destination_is_shared_while_active_only(client_env):
+    client, _ = client_env
+    contact, _ = pair(client)
+    destination = {"latitude": 22.5726, "longitude": 88.3639, "eta_minutes": 25, "mode": "WALK"}
+    body = {"kind": "TRIP", "consent": True, "contact_ids": [contact], "location": fix(), "destination": destination}
+    trip = client.post("/api/circle-sharing/sessions", headers=headers(key=str(uuid4())), json=body)
+    assert trip.status_code == 200, trip.text
+    path = "/api/circle-sharing/sessions/" + trip.json()["id"]
+    assert client.get(path, headers=headers("friend")).json()["destination"] == destination
+    assert client.post(path + "/stop", headers=headers()).status_code == 200
+    assert client.get(path, headers=headers()).json()["destination"] is None
+    # A check-in has no destination; an old-style trip without one still works and shows none.
+    check_in = {"kind": "CHECK_IN", "consent": True, "contact_ids": [contact], "destination": destination}
+    assert client.post("/api/circle-sharing/sessions", headers=headers(key=str(uuid4())), json=check_in).status_code == 422
+    assert start(client, contact)["destination"] is None
+    bad = dict(body, destination={"latitude": 95, "longitude": 88})
+    assert client.post("/api/circle-sharing/sessions", headers=headers(key=str(uuid4())), json=bad).status_code == 422

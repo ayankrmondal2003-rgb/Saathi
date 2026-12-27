@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plan my route: hospital, outlined like ic_police_badge_outline (24 grid, stroke 2.04, round caps and joins, no
+     fill). A rounded square with a cross. The tint comes from the caller. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M7 4H17A3 3 0 0 1 20 7V17A3 3 0 0 1 17 20H7A3 3 0 0 1 4 17V7A3 3 0 0 1 7 4Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.04"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M12 8V16M8 12H16"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="2.04"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

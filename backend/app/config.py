@@ -84,6 +84,20 @@ class Settings(BaseSettings):
     police_reporting_enabled: bool = False
     police_report_channel: Literal["none", "sms"] = "none"
     police_report_grace_seconds: int = Field(60, ge=30, le=600)
+    # Plan my route (route insights, app/route_insights). OFF by default: every /api/route-insights endpoint is a 404.
+    # Routes come from openrouteservice (HeiGIT), Standard plan: free, no billing account. Its limits on 27 Dec 2026:
+    # Directions 2,000 a day and 40 a minute; our caps below stay under them. ROUTE_PROVIDER=fake gives
+    # deterministic routes without a key (tests, local runs). No origin, destination or route is stored or logged.
+    route_insights_enabled: bool = False
+    route_provider: Literal["ors", "fake"] = "ors"
+    ors_api_key: SecretStr | None = None
+    ors_base_url: str = "https://api.heigit.org/openrouteservice"
+    route_provider_timeout_seconds: float = Field(8, ge=1, le=30)
+    route_insights_user_daily: int = Field(30, ge=1, le=500)
+    route_insights_min_gap_seconds: float = Field(3, ge=0, le=60)
+    route_insights_daily_cap: int = Field(1500, ge=1, le=10000)
+    route_insights_per_minute: int = Field(30, ge=1, le=60)
+    route_insights_safe_place_radius_m: int = Field(300, ge=50, le=1000)
     # ACTIVE incidents with no fix and no responder activity for this long are closed (orphaned sessions).
     orphaned_incident_hours: int = Field(12, ge=1, le=168)
     # Background loops touch the database only while the API had a request in the last db_idle_seconds,
@@ -146,6 +160,14 @@ class Settings(BaseSettings):
             if not isinstance(items, list):
                 raise PydanticCustomError("json_array", "Expected a JSON array")
             return items
+        return value
+
+    @field_validator("ors_base_url")
+    @classmethod
+    def https_provider(cls, value: str):
+        url = urlsplit(value)
+        if url.scheme != "https" or not url.hostname:
+            raise PydanticCustomError("https_url", "Use an https URL")
         return value
 
     @field_validator("redis_url")

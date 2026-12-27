@@ -375,12 +375,14 @@ internal fun MainGraph(
                             }
                         }
                     }
+                    val planRouteOn = `in`.maitri.app.ui.rememberRouteInsightsAvailable(uid)
                     MaitriHome(
                         state = state,
                         start = onStartIncident,
                         contacts = onContactsClick,
                         onInbox = { nav.navigate("Inbox") { launchSingleTop = true } },
                         unread = unread,
+                        onPlanRoute = if (planRouteOn) ({ sharing -> nav.navigate("PlanRoute?sharing=$sharing") { launchSingleTop = true } }) else null,
                         session = {
                             SosSessionPanel(maitriPalette(), active, sessionMessage, problem,
                                 onResume = { onStartIncident(false) },
@@ -576,6 +578,19 @@ internal fun MainGraph(
                     MaitriInbox(uid, onBack = { nav.popBackStack() }, onInvitation = { id ->
                         nav.navigate("Incoming?invitationId=" + android.net.Uri.encode(id)) { launchSingleTop = true }
                     })
+                }
+                // Plan my route: from Home, or Share my trip's "Plan a route first" (sharing=true).
+                composable("PlanRoute?sharing={sharing}", arguments = listOf(androidx.navigation.navArgument("sharing") {
+                    type = androidx.navigation.NavType.BoolType; defaultValue = false })) { entry ->
+                    SettledScreen {
+                        `in`.maitri.app.ui.MaitriPlanRoute(uid, sharing = entry.arguments?.getBoolean("sharing") == true,
+                            onBack = { nav.popBackStack() },
+                            onShareRoute = { destination ->
+                                `in`.maitri.app.ui.TripShareHandoff.pending.value = destination
+                                nav.popBackStack("Home", inclusive = false)
+                            },
+                            onSos = { nav.popBackStack("Home", inclusive = false) })
+                    }
                 }
                 composable("Language") {
                     MaitriLanguage(

@@ -25,6 +25,14 @@ class BindRequest(Input):
     code: str = Field(min_length=32, max_length=128)
 
 
+class TripDestination(Input):
+    """Where a shared trip is heading (chosen on Plan my route). Shown to the circle only while the trip is active."""
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    eta_minutes: int | None = Field(default=None, ge=1, le=600)
+    mode: Literal["WALK", "TWO_WHEELER", "CAR"] | None = None
+
+
 class ShareRequest(Input):
     kind: Literal["TRIP", "CHECK_IN"]
     contact_ids: list[UUID] = Field(min_length=1, max_length=10)
@@ -33,6 +41,7 @@ class ShareRequest(Input):
     duration_minutes: int = Field(default=30, ge=5, le=120)
     # CHECK_IN: minutes from now until the owner must check in; the circle is told if they don't.
     due_minutes: int = Field(default=60, ge=5, le=1440)
+    destination: TripDestination | None = None
 
 
 def now():
@@ -132,7 +141,9 @@ async def recipient_links(db, owner, contacts, allowed, trip):
 @router.post("/sessions")
 async def create(body: ShareRequest, request: Request, idempotency_key: UUID = Header(),
                  user=Depends(account), db=Depends(database)):
-    digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+    # Without a destination the hash is the same as before destinations existed, so retries across a deploy match.
+    digest = hashlib.sha256(body.model_dump_json(exclude={"destination"} if body.destination is None else None)
+                            .encode()).hexdigest()
     previous = await one(db, """SELECT id, request_hash FROM circle_sessions
         WHERE owner_id=:owner AND idempotency_key=:key""", owner=user.id, key=idempotency_key)
     if previous:
@@ -144,6 +155,8 @@ async def create(body: ShareRequest, request: Request, idempotency_key: UUID = H
         raise HTTPException(422, "Duplicate contacts are not allowed")
     if body.location:
         body.location.check(request.app.state.settings)
+    if body.destination is not None and body.kind != "TRIP":
+        raise HTTPException(422, "Only a trip can have a destination")
     if body.kind == "TRIP" and body.location is None:
         raise HTTPException(422, "A fresh location is required to start a trip")
     recipients = await recipient_links(db, user.id, body.contact_ids,
@@ -156,9 +169,10 @@ async def create(body: ShareRequest, request: Request, idempotency_key: UUID = H
     # A check-in stays visible to the circle for 12 hours after it was due.
     expiry = now() + timedelta(minutes=body.duration_minutes) if body.kind == "TRIP" else due + timedelta(hours=12)
     row = await one(db, """INSERT INTO circle_sessions
-        (owner_id,kind,idempotency_key,request_hash,expires_at,latest_fix,fix_received_at,due_at)
-        VALUES (:owner,:kind,:key,:hash,:expires,CAST(:fix AS jsonb),:received,:due) RETURNING id""",
+        (owner_id,kind,idempotency_key,request_hash,expires_at,latest_fix,fix_received_at,due_at,destination)
+        VALUES (:owner,:kind,:key,:hash,:expires,CAST(:fix AS jsonb),:received,:due,CAST(:destination AS jsonb)) RETURNING id""",
         owner=user.id, kind=body.kind, key=idempotency_key, hash=digest, expires=expiry,
+        destination=body.destination.model_dump_json() if body.destination else None,
         fix=body.location.model_dump_json() if body.location else None, received=now() if body.location else None, due=due)
     owner_name = (user.display_name or "").strip() or "Someone in your circle"
     for link in recipients:
@@ -202,7 +216,8 @@ async def snapshot(session_id: UUID, request: Request, user=Depends(account), db
     result = {"id": row.id, "kind": row.kind, "status": status, "created_at": row.created_at,
         "expires_at": row.expires_at, "latest_fix": row.latest_fix if active else None,
         "due_at": row.due_at, "missed": row.missed_at is not None,
-        "fix_received_at": row.fix_received_at if active else None, "is_owner": row.owner_id == user.id}
+        "fix_received_at": row.fix_received_at if active else None, "is_owner": row.owner_id == user.id,
+        "destination": row.destination if active else None}
     if row.owner_id == user.id:
         recipients = await db.execute(text("""SELECT l.contact_id, r.notification_status, r.opened_at,
             l.revoked_at IS NOT NULL AS revoked FROM circle_session_recipients r
@@ -285,6 +300,7 @@ async def stop(session_id: UUID, request: Request, user=Depends(account), db=Dep
 
 async def cleanup(db):
     """Minimize retention: erase expired coordinates; records retained at most seven days."""
-    await db.execute(text("UPDATE circle_sessions SET latest_fix=NULL,fix_received_at=NULL WHERE expires_at<=now() AND latest_fix IS NOT NULL"))
+    await db.execute(text("""UPDATE circle_sessions SET latest_fix=NULL,fix_received_at=NULL,destination=NULL
+        WHERE expires_at<=now() AND (latest_fix IS NOT NULL OR destination IS NOT NULL)"""))
     await db.execute(text("DELETE FROM circle_sessions WHERE expires_at<now()-interval '7 days'"))
     await db.execute(text("DELETE FROM circle_pairing_codes WHERE expires_at<now()-interval '1 day'"))

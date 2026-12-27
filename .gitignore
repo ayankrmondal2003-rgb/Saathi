@@ -48,3 +48,6 @@ application_default_credentials.json
 *.log
 *.hprof
 bootstrap-password
+
+# OpenStreetMap import cache and progress (scripts/import_safe_places_osm.py)
+backend/.osm_import/

@@ -5,7 +5,12 @@ import `in`.maitri.app.tr
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.res.painterResource
+import `in`.maitri.app.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -53,7 +58,8 @@ internal fun ownOpenSession(sessions: List<CircleSessionDto>, kind: String) =
  * the circle if the owner doesn't check in by the time they chose.
  */
 @Composable
-fun MaitriSharingDialog(kind: String, dismiss: () -> Unit) {
+fun MaitriSharingDialog(kind: String, destination: TripDestinationDto? = null, onPlanRoute: (() -> Unit)? = null,
+                        dismiss: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val p = maitriPalette()
@@ -70,7 +76,7 @@ fun MaitriSharingDialog(kind: String, dismiss: () -> Unit) {
     var links by remember { mutableStateOf<List<CircleLinkDto>>(emptyList()) }
     var sessions by remember { mutableStateOf<List<CircleSessionDto>>(emptyList()) }
     var selected by remember { mutableStateOf<Set<String>?>(null) }
-    var minutes by remember { mutableIntStateOf(if (trip) 30 else 60) }
+    var minutes by remember { mutableIntStateOf(if (trip) destination?.etaMinutes?.let { tripMinutesFor(it) } ?: 30 else 60) }
     var consent by remember { mutableStateOf(false) }
     var sharingGps by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Pair<String, CircleShareRequest>?>(null) }
@@ -187,6 +193,22 @@ fun MaitriSharingDialog(kind: String, dismiss: () -> Unit) {
                     links.isEmpty() -> Text(tr("None of your circle uses Maitri yet. On the Circle screen, tap Invite next to ") +
                         tr("a contact and send them the code."), color = p.secondary, fontSize = 13.sp)
                     else -> {
+                        if (trip && destination != null) {
+                            Row(Modifier.fillMaxWidth().background(p.subtle, RoundedCornerShape(14.dp)).padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Icon(painterResource(R.drawable.ic_route_outline), null, Modifier.size(20.dp), tint = p.accent)
+                                Spacer(Modifier.width(10.dp))
+                                Text(destinationLabel(destination), color = p.primary, fontSize = 13.sp)
+                            }
+                            Text(tr("Your circle sees where you're heading while the trip is shared."), color = p.secondary, fontSize = 12.sp)
+                        } else if (trip && onPlanRoute != null) {
+                            OutlinedButton(onClick = onPlanRoute, enabled = pending == null, modifier = Modifier.fillMaxWidth(),
+                                border = BorderStroke(1.dp, p.accent)) {
+                                Icon(painterResource(R.drawable.ic_route_outline), null, Modifier.size(18.dp), tint = p.accent)
+                                Spacer(Modifier.width(8.dp))
+                                Text(tr("Plan a route first (optional)"), color = p.accent)
+                            }
+                        }
                         Text(tr("Share with"), fontWeight = FontWeight.SemiBold)
                         links.forEach { link ->
                             val checked = link.contactId in selected.orEmpty()
@@ -216,7 +238,8 @@ fun MaitriSharingDialog(kind: String, dismiss: () -> Unit) {
                             } else run {
                                 val request = pending ?: ((requestStore.getString(requestStoreKey, null) ?: UUID.randomUUID().toString()) to
                                     CircleShareRequest(kind, selected.orEmpty().sorted(), true, if (trip) freshFix() else null,
-                                        duration = if (trip) minutes else 30, dueMinutes = if (trip) 60 else minutes)).also { pending = it }
+                                        duration = if (trip) minutes else 30, dueMinutes = if (trip) 60 else minutes,
+                                        destination = if (trip) destination else null)).also { pending = it }
                                 if (!requestStore.edit().putString(requestStoreKey, request.first).commit())
                                     throw IOException("Unable to preserve retry identity")
                                 val result = BackendClient.api.createCircleSession(request.first, request.second, account())
@@ -232,4 +255,13 @@ fun MaitriSharingDialog(kind: String, dismiss: () -> Unit) {
             }
         },
         confirmButton = { TextButton(onClick = dismiss) { Text(tr("Close"), color = p.accent) } })
+}
+
+/** "Heading to the point you chose · about 25 min on foot". */
+internal fun destinationLabel(destination: TripDestinationDto): String {
+    val how = when (TravelMode.of(destination.mode)) {
+        TravelMode.WALK -> tr("on foot"); TravelMode.TWO_WHEELER -> tr("by two-wheeler"); TravelMode.CAR -> tr("by car")
+    }
+    return destination.etaMinutes?.let { tr("Heading to the point on the map · about {0} {1}", durationLabel(it * 60), how) }
+        ?: tr("Heading to the point on the map")
 }

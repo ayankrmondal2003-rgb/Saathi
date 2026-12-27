@@ -144,6 +144,14 @@ Access: **public** (no sign-in), **account** (Firebase ID token), **admin** (tok
 |---|---|---|---|
 | GET | `/api/responders/history` | account | This volunteer's SOS requests, newest first, from the last RESPONDER_HISTORY_DAYS days. Pass `next_cursor` back as `cursor` for the next page. `incident_id` returns just that request (the app uses it when an SOS ends). |
 
+### `app.route_insights.api`
+
+| Method | Path | Access | What it does |
+|---|---|---|---|
+| POST | `/api/route-insights/routes` | account | Up to 3 de-duplicated routes (GeoJSON LineString, distance, duration) with the safe places within ROUTE_INSIGHTS_SAFE_PLACE_RADIUS_M of each. Nothing about the trip is stored or logged. |
+| GET | `/api/route-insights/safe-places` | account | Police stations, hospitals and 24-hour pharmacies in a box of at most 0.3° a side, nearest the centre first, at most 200 (truncated says whether there were more). |
+| GET | `/api/route-insights/status` | account | Whether Plan my route is on for this server (a 404 means off), the provider and the per-account limits. |
+
 ### `app.routes`
 
 | Method | Path | Access | What it does |

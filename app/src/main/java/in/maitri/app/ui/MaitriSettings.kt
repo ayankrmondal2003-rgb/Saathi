@@ -7,6 +7,8 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -52,7 +54,10 @@ fun MaitriSettings(user: UserProfile?, onNavigate: (String) -> Unit, onLogout: (
         .get<`in`.maitri.app.network.VolunteerStatusDto>(user?.uid, `in`.maitri.app.startup.StartupCache.VOLUNTEER)?.status == "APPROVED") }
     // Volunteers get a "Responder history" row under "Keep vibrating", and everyone gets the police-report row; the
     // artwork below moves down to make room.
-    val gap = KEEP_VIBRATING_HEIGHT + (if (verified) HISTORY_ROW_HEIGHT else 0) + POLICE_ROW_HEIGHT
+    val planRoute = rememberRouteInsightsAvailable(user?.uid)
+    var routeSettings by remember { mutableStateOf(false) }
+    val gap = KEEP_VIBRATING_HEIGHT + (if (verified) HISTORY_ROW_HEIGHT else 0) + POLICE_ROW_HEIGHT +
+        (if (planRoute) ROUTE_ROW_HEIGHT else 0)
     LaunchedEffect(user?.uid) {
         val uid = user?.uid?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
         verified = runCatching {
@@ -89,6 +94,8 @@ fun MaitriSettings(user: UserProfile?, onNavigate: (String) -> Unit, onLogout: (
         KeepVibratingRow(p)
         if (verified) ResponderHistoryRow(p) { onNavigate("ResponderHistory") }
         PoliceReportRow(p, user?.uid, KEEP_VIBRATING_Y + KEEP_VIBRATING_HEIGHT + if (verified) HISTORY_ROW_HEIGHT else 0)
+        if (planRoute) PlanRouteRow(p, KEEP_VIBRATING_Y + KEEP_VIBRATING_HEIGHT + (if (verified) HISTORY_ROW_HEIGHT else 0) +
+            POLICE_ROW_HEIGHT) { routeSettings = true }
         ProfileRow(401 + gap, 58, S.settings_pins, S.settings_pins_sub) { onNavigate("SafetyPin") }
         ProfileRow(510 + gap, 52, S.settings_language, S.settings_language_sub, language.getDisplayLanguage(language).replaceFirstChar { it.titlecase(language) }) { onNavigate("Language") }
         ProfileRow(562 + gap, 52, S.settings_themes, S.settings_themes_sub, strings.getString(themeNames.getValue(theme.themeMode))) { dialog = S.settings_themes }
@@ -102,6 +109,7 @@ fun MaitriSettings(user: UserProfile?, onNavigate: (String) -> Unit, onLogout: (
         BoardAction(24, 721 + gap, 50, 36, strings.getString(S.settings_help)) { dialog = S.settings_help }
     }
 
+    if (routeSettings) user?.uid?.let { PlanRouteSettingsSheet(p, it) { routeSettings = false } }
     if (dialog == S.settings_themes) ThemeDialog(themeNames.mapValues { strings.getString(it.value) }) { dialog = null }
     else dialog?.let { id ->
         AlertDialog(modifier = Modifier.dialogEnter(), onDismissRequest = { dialog = null }, containerColor = p.surface,
@@ -145,6 +153,72 @@ internal const val KEEP_VIBRATING_Y = 401
 internal const val KEEP_VIBRATING_HEIGHT = 72
 internal const val HISTORY_ROW_HEIGHT = 58
 internal const val POLICE_ROW_HEIGHT = 124
+internal const val ROUTE_ROW_HEIGHT = 58
+
+/** Profile & settings → Plan my route (when the feature is on): opens its settings. */
+@Composable
+private fun PlanRouteRow(p: MaitriPalette, y: Int, onClick: () -> Unit) {
+    Box(settingsSlot(24, y, 342, ROUTE_ROW_HEIGHT).background(p.surface).clickable(role = Role.Button, onClick = onClick)) {
+        Box(Modifier.padding(start = 56.dp, end = 16.dp).fillMaxWidth().height(1.dp).background(p.divider))
+        Box(Modifier.padding(start = 16.dp, top = 13.dp).size(32.dp).background(p.background, RoundedCornerShape(9.dp)),
+            contentAlignment = Alignment.Center) {
+            Icon(painterResource(R.drawable.ic_route_outline), null, Modifier.size(20.dp), tint = p.accent)
+        }
+        Column(Modifier.align(Alignment.CenterStart).padding(start = 56.dp, end = 26.dp)) {
+            FitText(tr("Plan my route"), Modifier, p.primary, 14f, 16f, FontWeight.SemiBold)
+            Spacer(Modifier.height(3.dp))
+            FitText(tr("Travel mode, safe places and saved places"), Modifier, p.secondary, 10f, 12f)
+        }
+        Text("›", Modifier.align(Alignment.CenterEnd).padding(end = 16.dp), color = p.secondary, fontSize = 18.sp)
+    }
+}
+
+/** Plan my route settings, all kept on this phone: default travel mode, safe places on the map, saved places. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlanRouteSettingsSheet(p: MaitriPalette, uid: String, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember(uid) { `in`.maitri.app.data.RoutePreferences(context, uid) }
+    var mode by remember { mutableStateOf(prefs.mode) }
+    var places by remember { mutableStateOf(prefs.showSafePlaces) }
+    var saved by remember { mutableStateOf(prefs.places()) }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = p.surface) {
+        Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 28.dp).verticalScroll(rememberScrollState())) {
+            Text(tr("Plan my route"), color = p.primary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(tr("These settings stay on this phone."), color = p.secondary, fontSize = 12.sp)
+            Spacer(Modifier.height(14.dp))
+            Text(tr("Default travel mode"), color = p.primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            TravelMode.entries.forEach { m ->
+                MaitriRadioRow(selected = mode == m, label = m.label(),
+                    description = if (m == TravelMode.TWO_WHEELER) tr("Two-wheeler uses car roads for now.") else null) {
+                    mode = m; prefs.mode = m
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(value = places, role = Role.Switch,
+                onValueChange = { places = it; prefs.showSafePlaces = it }), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(tr("Show safe places"), color = p.primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Police stations, hospitals and 24-hour pharmacies on the map"), color = p.secondary, fontSize = 12.sp)
+                }
+                Switch(checked = places, onCheckedChange = null)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(tr("Saved places"), color = p.primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(tr("Save Home, College or Work from Plan my route: choose the point, then tap its chip."),
+                color = p.secondary, fontSize = 12.sp)
+            `in`.maitri.app.data.SavedPlace.entries.forEach { place ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(place.label(), Modifier.weight(1f), color = p.primary, fontSize = 14.sp)
+                    if (saved.containsKey(place)) TextButton(onClick = { prefs.setPlace(place, null); saved = prefs.places() }) {
+                        Text(tr("Remove"), color = p.accent)
+                    } else Text(tr("Not set"), color = p.secondary, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
 
 /**
  * Profile & settings -> "Report SOS to nearest police station": the user's own switch, default off, saved to the
