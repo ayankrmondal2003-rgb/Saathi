@@ -44,48 +44,77 @@ class MaitriHomeTest {
     private fun unlocked() = assumeFalse("Unlock device for interactive tests",
         instrumentation.targetContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked)
 
+    /**
+     * The SOS hold, with touches injected through the system (as a finger's are), not handed straight to the activity:
+     * an ACTION_CANCEL given to Activity.dispatchTouchEvent never ends the Compose gesture, so the hold ran on to 3 s
+     * and this test failed although a real cancel stops it. Completions and taps are counted apart: letting go early
+     * is a tap, which Home answers with "Send SOS now?", never with an SOS.
+     */
     @Test fun threeSecondHoldCancelsAndCompletesExactlyOnce() {
         unlocked()
         val completions = AtomicInteger()
+        val taps = AtomicInteger()
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent {
                 MaitriTheme {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        MaitriHoldButton(MaitriPalette(false), onComplete = { completions.incrementAndGet() })
+                        MaitriHoldButton(MaitriPalette(false), onComplete = { completions.incrementAndGet() },
+                            onTap = { taps.incrementAndGet() })
                     }
                 }
             } }
             val bounds = Rect().also(node { it.contentDescription?.contains("Hold SOS") == true }::getBoundsInScreen)
-            var downTime = SystemClock.uptimeMillis()
-            fun touch(action: Int) {
-                val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action,
-                    bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            var downTime = 0L
+            fun touch(action: Int, y: Float = bounds.exactCenterY()) {
+                val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), y, 0)
                 event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
-                try { scenario.onActivity { activity ->
-                    val origin = IntArray(2)
-                    activity.window.decorView.getLocationOnScreen(origin)
-                    event.offsetLocation(-origin[0].toFloat(), -origin[1].toFloat())
-                    activity.dispatchTouchEvent(event)
-                } } finally { event.recycle() }
+                try { assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
             }
-            touch(MotionEvent.ACTION_DOWN)
-            SystemClock.sleep(2200)
-            assertEquals("Must not complete at legacy two-second threshold", 0, completions.get())
-            touch(MotionEvent.ACTION_CANCEL)
-            SystemClock.sleep(1100)
+            fun press(holdMs: Long, end: () -> Unit) {
+                completions.set(0); taps.set(0)
+                downTime = SystemClock.uptimeMillis()
+                touch(MotionEvent.ACTION_DOWN)
+                SystemClock.sleep(holdMs)
+                end()
+                SystemClock.sleep(1300)  // past where a hold that kept running would have completed
+                instrumentation.waitForIdleSync()
+            }
+            // Let go early (2.7 s rather than 2.9 s, so a slow device can't reach 3 s first): no SOS, one tap.
+            for (ms in listOf(1000L, 2000L, 2700L)) {
+                press(ms) { touch(MotionEvent.ACTION_UP) }
+                assertEquals("Released after $ms ms must not complete", 0, completions.get())
+                assertEquals("Released after $ms ms is a tap", 1, taps.get())
+            }
+            // Slide off the button, then let go: nothing at all.
+            press(1500) {
+                for (step in 1..10) {
+                    touch(MotionEvent.ACTION_MOVE, bounds.exactCenterY() + step * bounds.height() / 5f)
+                    SystemClock.sleep(16)
+                }
+                touch(MotionEvent.ACTION_UP, bounds.exactCenterY() + 2f * bounds.height())
+            }
+            assertEquals("Sliding off must not complete", 0, completions.get())
+            assertEquals("Sliding off is not a tap", 0, taps.get())
+            // The system cancels the touch (a call, the notification shade): nothing at all.
+            press(2200) { touch(MotionEvent.ACTION_CANCEL) }
             assertEquals("Cancelled hold must not complete later", 0, completions.get())
+            assertEquals("Cancelled hold is not a tap", 0, taps.get())
+            // The full hold completes exactly once, and letting go afterwards adds nothing.
+            completions.set(0); taps.set(0)
             downTime = SystemClock.uptimeMillis()
             touch(MotionEvent.ACTION_DOWN)
             try {
                 SystemClock.sleep(2200)
-                assertEquals(0, completions.get())
+                assertEquals("Must not complete at legacy two-second threshold", 0, completions.get())
                 val until = downTime + 5000
                 while (completions.get() == 0 && SystemClock.uptimeMillis() < until) SystemClock.sleep(40)
                 assertEquals(1, completions.get())
                 SystemClock.sleep(300)
             } finally { touch(MotionEvent.ACTION_UP) }
             instrumentation.waitForIdleSync()
+            SystemClock.sleep(300)
             assertEquals("Release must not invoke a second callback", 1, completions.get())
+            assertEquals("Release after a completed hold is not a tap", 0, taps.get())
         }
     }
 
@@ -203,7 +232,8 @@ class MaitriHomeTest {
                 for (id in listOf(R.string.settings_light, R.string.settings_dark, R.string.settings_system)) {
                     node { it.text?.toString() == strings.getString(id) }
                 }
-                click(strings.getString(R.string.settings_close))
+                // The theme dialog is a choice dialog now: its button is "Done" (ThemeDialog), not "Close".
+                click(`in`.maitri.app.tr("Done"))
             }
         }
     }
