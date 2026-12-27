@@ -184,7 +184,8 @@ private fun PoliceReportRow(p: MaitriPalette, uid: String?, y: Int) {
         Box(Modifier.padding(start = 56.dp, end = 16.dp).fillMaxWidth().height(1.dp).background(p.divider))
         Box(Modifier.padding(start = 16.dp, top = 14.dp).size(32.dp).background(p.background, RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.LocalPolice, null, Modifier.size(18.dp), tint = p.accent)
+            // Outlined like the artwork's row icons (Permissions, Safety PINs): 20dp, so its stroke is their 1.7dp.
+            Icon(painterResource(R.drawable.ic_police_badge_outline), null, Modifier.size(20.dp), tint = p.accent)
         }
         Row(Modifier.fillMaxSize().toggleable(value = on, enabled = !saving && uid != null, role = Role.Switch,
                 onValueChange = { want -> if (want) asking = true else save(false) })
@@ -205,7 +206,7 @@ private fun PoliceReportRow(p: MaitriPalette, uid: String?, y: Int) {
     if (asking) ModalBottomSheet(onDismissRequest = { asking = false }, containerColor = p.surface) {
         Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 28.dp)) {
             Box(Modifier.size(44.dp).background(p.card, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.LocalPolice, null, Modifier.size(22.dp), tint = p.accent)
+                Icon(painterResource(R.drawable.ic_police_badge_outline), null, Modifier.size(24.dp), tint = p.accent)
             }
             Spacer(Modifier.height(14.dp))
             Text(tr("Report SOS to nearest police station?"), color = p.primary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
