@@ -1,10 +1,8 @@
-Maitri 0.9.6-beta.7 - police-report setting and clearer privacy
+Maitri 0.9.7-beta.8 - new server database and a tidier settings screen
 
 What's new:
-- Profile > "Report SOS to nearest police station": your own switch, off unless you turn it on. It isn't active during the beta, so no reports are sent yet. Your SOS screen says so too.
-- Privacy & data now says clearly what Maitri's safety team can see during and after an SOS. SOS records are kept for 12 months; locations for 30 days.
-- Volunteers: the sign-up form now tells you the safety team may see your verification details when you respond to an SOS.
-- For Maitri's safety team: a link to the admin portal on the sign-in screen and in Profile.
+- Maitri's server now runs on a new database. If something you set up before is missing (your profile details, circle, Safety PINs or volunteer sign-up), please set it up again.
+- Profile > "Report SOS to nearest police station" has a new outlined icon that matches the other settings.
 
 Reminders:
 - SOS here is REAL: your circle gets an alert and your live location. Don't hold the SOS button for fun.
