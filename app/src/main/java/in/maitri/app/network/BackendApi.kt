@@ -259,6 +259,7 @@ object BackendClient {
     val circle: CircleApi by lazy { retrofit.create(CircleApi::class.java) }
     val files: FilesApi by lazy { retrofit.create(FilesApi::class.java) }
     val privacy: PrivacyApi by lazy { retrofit.create(PrivacyApi::class.java) }
+    val routes: RouteInsightsApi by lazy { retrofit.create(RouteInsightsApi::class.java) }
 
     private val retrofit: Retrofit by lazy {
         val base = BuildConfig.API_BASE_URL.toHttpUrl()

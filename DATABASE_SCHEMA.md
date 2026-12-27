@@ -133,6 +133,7 @@ Indexes: `circle_session_recipients_pkey` (unique)
 | `due_at` | timestamp with time zone | yes |  |
 | `reminded_at` | timestamp with time zone | yes |  |
 | `missed_at` | timestamp with time zone | yes |  |
+| `destination` | jsonb | yes |  |
 
 Indexes: `circle_sessions_owner_id_idempotency_key_key` (unique); `circle_sessions_pkey` (unique); `ix_circle_checkins_due`; `ix_circle_session_expiry`
 

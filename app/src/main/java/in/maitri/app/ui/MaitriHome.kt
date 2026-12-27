@@ -69,11 +69,15 @@ internal fun maitriPalette(): MaitriPalette {
 
 @Composable
 fun MaitriHome(state: DemoState, start: (Boolean) -> Unit, contacts: () -> Unit,
-               session: @Composable ColumnScope.() -> Unit = {}, onInbox: (() -> Unit)? = null, unread: Int = 0) {
+               session: @Composable ColumnScope.() -> Unit = {}, onInbox: (() -> Unit)? = null, unread: Int = 0,
+               onPlanRoute: ((sharing: Boolean) -> Unit)? = null) {
     val p = maitriPalette()
     val context = LocalContext.current
     var confirm by rememberSaveable { mutableStateOf(false) }
     var sharingKind by rememberSaveable { mutableStateOf<String?>(null) }
+    // "Share this route" on Plan my route: open Share my trip with that destination.
+    val routeShare by TripShareHandoff.pending.collectAsState()
+    LaunchedEffect(routeShare) { if (routeShare != null) sharingKind = "TRIP" }
     val active = state.incident?.status == IncidentStatus.ACTIVE
     MaitriHomeContent(p, state.contacts.size, active,
         onSos = { start(true) },
@@ -87,7 +91,8 @@ fun MaitriHome(state: DemoState, start: (Boolean) -> Unit, contacts: () -> Unit,
         trip = { sharingKind = "TRIP" },
         checkIn = { sharingKind = "CHECK_IN" },
         session = session,
-        beta = `in`.maitri.app.BuildConfig.VERSION_NAME.contains("beta"))
+        beta = `in`.maitri.app.BuildConfig.VERSION_NAME.contains("beta"),
+        planRoute = onPlanRoute?.let { open -> { open(false) } })
     if (confirm) {
         // Reached by a quick tap or a screen reader, where a 3-second hold isn't practical.
         AlertDialog(modifier = Modifier.dialogEnter(), onDismissRequest = { confirm = false },
@@ -98,14 +103,20 @@ fun MaitriHome(state: DemoState, start: (Boolean) -> Unit, contacts: () -> Unit,
                 Text(tr("Send SOS"), color = p.accent, fontWeight = FontWeight.SemiBold) } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text(tr("Cancel"), color = p.accent) } })
     }
-    sharingKind?.let { kind -> MaitriSharingDialog(kind) { sharingKind = null } }
+    sharingKind?.let { kind ->
+        MaitriSharingDialog(kind, destination = if (kind == "TRIP") routeShare else null,
+            onPlanRoute = if (kind == "TRIP") onPlanRoute?.let { open -> { sharingKind = null; open(true) } } else null) {
+            sharingKind = null
+            TripShareHandoff.pending.value = null
+        }
+    }
 }
 
 @Composable
 internal fun MaitriHomeContent(p: MaitriPalette, contactCount: Int, active: Boolean,
     onSos: () -> Unit, contacts: () -> Unit, notifications: () -> Unit,
     trip: () -> Unit, checkIn: () -> Unit, session: @Composable ColumnScope.() -> Unit = {},
-    onSosTap: () -> Unit = onSos, beta: Boolean = false, unread: Int = 0) {
+    onSosTap: () -> Unit = onSos, beta: Boolean = false, unread: Int = 0, planRoute: (() -> Unit)? = null) {
     Column(Modifier.fillMaxSize().background(p.background).statusBarsPadding()
         .verticalScroll(rememberScrollState())
         .padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = LocalFloatingNavBarPadding.current)) {
@@ -159,6 +170,10 @@ internal fun MaitriHomeContent(p: MaitriPalette, contactCount: Int, active: Bool
             MaitriQuickAction(tr("Share my trip"), tr("Let someone follow along"), R.drawable.maitri_pin, p, Modifier.weight(1f).fillMaxHeight(), trip)
             MaitriQuickAction(tr("Check in"), tr("Set a time to check in"), R.drawable.maitri_clock, p, Modifier.weight(1f).fillMaxHeight(), checkIn)
         }
+        if (planRoute != null) {
+            Spacer(Modifier.height(16.dp))
+            PlanRouteCard(p, planRoute)
+        }
         Spacer(Modifier.height(27.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Your trusted circle"), Modifier.weight(1f), color = p.primary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -201,6 +216,22 @@ private fun MaitriQuickAction(title: String, subtitle: String, icon: Int, p: Mai
         Text(title, color = p.primary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(5.dp))
         Text(subtitle, color = p.secondary, fontSize = 10.sp)
+    }
+}
+
+/** Home → Plan my route (when the feature is on): a full-width card under the two quick actions. */
+@Composable
+private fun PlanRouteCard(p: MaitriPalette, click: () -> Unit) {
+    Row(Modifier.fillMaxWidth().pressScale().background(p.surface, RoundedCornerShape(20.dp)).clickable(role = Role.Button, onClick = click)
+        .heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_route_outline), null, tint = p.accent, modifier = Modifier.size(23.dp))
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(tr("Plan my route"), color = p.primary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(tr("Compare routes and the safe places on the way"), color = p.secondary, fontSize = 10.sp)
+        }
+        Icon(painterResource(R.drawable.maitri_arrow), null, tint = p.accent, modifier = Modifier.size(20.dp))
     }
 }
 

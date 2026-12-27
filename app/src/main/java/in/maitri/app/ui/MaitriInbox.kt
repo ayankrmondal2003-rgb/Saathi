@@ -239,9 +239,13 @@ internal fun CircleSessionViewer(uid: String, sessionId: String, dismiss: () -> 
                     s.status != "ACTIVE" -> Text(tr("This trip has ended. Their location is no longer shared."))
                     s.fix == null -> Text(tr("Waiting for their first location…"))
                     else -> {
-                        MaitriMapCard(listOf(MapMarker(s.fix.latitude, s.fix.longitude, MarkerKind.PERSON_IN_NEED)),
+                        val heading = s.destination
+                        MaitriMapCard(listOfNotNull(MapMarker(s.fix.latitude, s.fix.longitude, MarkerKind.PERSON_IN_NEED),
+                            heading?.let { MapMarker(it.latitude, it.longitude, MarkerKind.DESTINATION) }),
                             Modifier.fillMaxWidth().height(220.dp), accuracyMeters = s.fix.accuracyMeters, surround = p.surface)
                         Text(tr("Updated ") + relativeTime(s.fix.recordedAt))
+                        // From Plan my route: where they said they're going (the ringed marker).
+                        heading?.let { Text(destinationLabel(it), color = p.primary, fontSize = 13.sp) }
                     }
                 }
             }

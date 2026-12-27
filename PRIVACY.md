@@ -27,6 +27,13 @@ SurakshaNet is built on the principle of **privacy by design**. Location data is
 - When a responder enables "Available" duty mode, their location is posted periodically (`POST /api/responders/location`).
 - The database maintains only a single row per responder (`responder_locations`), overwriting previous coordinates upon each update. No historical breadcrumb trail of responders is retained.
 
+### 2.3 Plan my route (beta, off unless `ROUTE_INSIGHTS_ENABLED`)
+- The start and destination are sent to Maitri's server, which asks openrouteservice (HeiGIT, Heidelberg, Germany) for routes. Only the two points and the travel mode go to openrouteservice, never a name, phone number, account id or device id; the server keys the request with Maitri's own API key.
+- Neither Maitri's server nor its logs store the points or the routes. The answer is sent with `Cache-Control: no-store` and the app keeps it in memory for that screen only. The server counts route requests per account per day (`route_insights_usage`: a date, the account and a number, kept 7 days) to stay inside the provider's free limits.
+- Saved places (Home, College, Work), the default travel mode and the safe-places setting stay on the phone only.
+- **Share this route** adds the destination point and an estimated arrival time to a Share my trip session, so the circle sees where the person is heading. It is shown only while the trip is active, and cleared with the trip's last location when the trip ends or expires.
+- **Go ▸** opens the Google Maps app with the destination and a few points along the route. That is Google's app, under Google's terms: Maitri does not see the route there.
+
 ---
 
 ## 3. Data Retention & Automatic Purging
@@ -47,6 +54,8 @@ The backend provides scheduled database maintenance tasks to enforce strict rete
 | Notification Outbox Entries (`SENT`, `FAILED`) | 48 hours | Partition truncate / row deletion |
 | Inactive Responder Locations | 30 minutes | Overwritten or purged if no fresh fix reported |
 | Ephemeral Resolution Attempts | 30 days | Audit log anonymization |
+| Plan my route usage counts (`route_insights_usage`, no locations) | 7 days | Automated deletion (`cleanup`) |
+| Shared trip destination (`circle_sessions.destination`) | Until the trip ends or expires | Cleared with the trip's last location |
 
 ---
 

@@ -51,7 +51,9 @@ internal fun AnimatedContentScope.SettledScreen(content: @Composable () -> Unit)
 internal fun MaitriMapCard(markers: List<MapMarker>, modifier: Modifier, emptyLabel: String = "",
                            accuracyMeters: Double? = null, rangeMeters: Double? = null, alwaysShowAccuracy: Boolean = false,
                            areaMeters: Double? = null, interactive: Boolean = true, expandable: Boolean = true,
-                           surround: Color = maitriPalette().background, shape: Shape = RoundedCornerShape(24.dp)) {
+                           surround: Color = maitriPalette().background, shape: Shape = RoundedCornerShape(24.dp),
+                           routes: List<MapRoute> = emptyList(), places: List<MapPlace> = emptyList(),
+                           onTap: ((GeoPoint) -> Unit)? = null, onRouteTap: ((String) -> Unit)? = null) {
     val p = maitriPalette()
     val settled = LocalScreenSettled.current
     val lock = LocalPageScrollLock.current
@@ -67,8 +69,8 @@ internal fun MaitriMapCard(markers: List<MapMarker>, modifier: Modifier, emptyLa
     }
     Box(modifier.testTag(MAP_CARD_TAG).then(capture)) {
         Box(Modifier.fillMaxSize().clip(shape).background(p.card), contentAlignment = Alignment.Center) {
-            if (settled) MaitriMap(MapContent(markers, accuracyMeters, rangeMeters, alwaysShowAccuracy, areaMeters), emptyLabel,
-                Modifier.fillMaxSize(), interactive, expandable)
+            if (settled) MaitriMap(MapContent(markers, accuracyMeters, rangeMeters, alwaysShowAccuracy, areaMeters, routes, places),
+                emptyLabel, Modifier.fillMaxSize(), interactive, expandable, onTap, onRouteTap)
             else MaitriLoader(logoSize = 40.dp)
         }
         // Outside the clip, so it can cover whatever a map surface draws past the curve.
